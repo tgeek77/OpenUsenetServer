@@ -85,6 +85,8 @@ printf 'CAPABILITIES\r\nQUIT\r\n' | timeout 3 nc 127.0.0.1 119
 # admin (public): https://$ADMIN_DOMAIN/   # Caddy + Let's Encrypt; see docs/tls.md
 ```
 
+`OPENUSENET_HOSTNAME` (or `server.hostname` in `config.yml`) is this server's Path identity and Message-ID domain; peers use it for loop detection, so it must be the server's own FQDN. The shipped value `news.example.org` is a placeholder: with it (or `localhost`, `*.local`, `*.invalid`, other example names, or an IP address) `openusenet serve` refuses to start while any peer is configured, and only logs a warning when there are none. `OPENUSENET_PATHHOST` / `server.pathhost` sets a different Path identity.
+
 Compose uses `jsevans/openusenet:0.9.0` and `jsevans/openusenet-reader:0.9.0` by default (`OPENUSENET_IMAGE` / `OPENUSENET_READER_IMAGE` override the tags).
 
 ### Running server and newsreader separately
