@@ -49,7 +49,11 @@ func (p *Portal) readerAvailable(ctx context.Context) bool {
 		return true
 	}
 	p.readerProbeMu.Lock()
-	if time.Since(p.readerProbeAt) < 2*time.Second {
+	ttl := 200 * time.Millisecond
+	if p.readerProbeOK {
+		ttl = 2 * time.Second
+	}
+	if time.Since(p.readerProbeAt) < ttl {
 		ok := p.readerProbeOK
 		p.readerProbeMu.Unlock()
 		return ok
