@@ -78,6 +78,7 @@ func (p *Portal) Handler() http.Handler {
 	mux.HandleFunc("/api/article", p.withAuth(p.article, false))
 	mux.HandleFunc("/api/isc", p.withAuth(p.isc, true))
 	mux.HandleFunc("/api/users", p.withAuth(p.users, true))
+	mux.HandleFunc("/api/config-backup", p.withAuth(p.configBackup, true))
 	mux.HandleFunc("/api/peers", p.withAuth(p.peers, true))
 	mux.HandleFunc("/api/peers/import-inn", p.withAuth(p.peersImportINN, true))
 	mux.HandleFunc("/api/peers/our-side", p.withAuth(p.peersOurSide, true))

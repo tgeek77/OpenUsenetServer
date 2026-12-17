@@ -420,6 +420,16 @@ button.ovitem .depth { color: var(--muted); }
 </main>
 <main id="admin" class="hidden">
   <div class="cards" id="cards"></div>
+  <section class="panel" id="cfgbackup">
+    <h2>Config backup</h2>
+    <p class="help">Download a gzip tarball of this server's configuration: peers (including peer passwords), ignored groups, moderator addresses, the saved mail server, and local or retention-tuned groups. User accounts are not included. Restore replaces those sections from the file and leaves everything else, including accounts and articles, in place. A newer OpenUsenetServer can restore a backup from this version.</p>
+    <div class="row">
+      <button id="cfgexport">Download backup</button>
+      <input id="cfgfile" type="file" accept=".gz,.tgz,application/gzip">
+      <button class="secondary" id="cfgrestore">Restore backup</button>
+      <span class="mono" id="cfgmsg"></span>
+    </div>
+  </section>
   <section class="panel">
     <h2>Peers</h2>
     <p class="help">Peering is bidirectional: you configure each remote on <strong>our</strong> server (below), and send them INN snippets for <strong>their</strong> server when they agree to carry your feed. See <a href="https://eternal-september.org/index.php?showpage=peering" target="_blank" rel="noopener">Eternal September peering</a> for the three-file model.</p>
@@ -1280,6 +1290,43 @@ $("banadd").onclick = async () => {
 async function loadAdmin() {
   await Promise.all([loadStatus(), loadUsers(), loadJobs(), loadBans(), loadMail(), loadModerators()]);
 }
+
+$("cfgexport").onclick = async () => {
+  $("cfgmsg").textContent = "";
+  try {
+    const r = await fetch("/api/config-backup", {credentials: "same-origin"});
+    const t = await r.blob();
+    if (!r.ok) {
+      const text = await t.text();
+      let d; try { d = JSON.parse(text); } catch { d = {error: text}; }
+      throw new Error(d.error || text || "download failed");
+    }
+    const dispo = r.headers.get("Content-Disposition") || "";
+    const m = /filename="([^"]+)"/.exec(dispo);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(t);
+    a.download = m ? m[1] : "openusenet-config.tar.gz";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    $("cfgmsg").textContent = "downloaded";
+  } catch (e) { $("cfgmsg").textContent = e.message; }
+};
+$("cfgrestore").onclick = async () => {
+  const f = $("cfgfile").files && $("cfgfile").files[0];
+  if (!f) { $("cfgmsg").textContent = "choose a backup first"; return; }
+  if (!confirm("Replace peers, ignored groups, moderator rules, saved mail, and saved group settings from this backup? User accounts and articles stay as they are.")) return;
+  const fd = new FormData();
+  fd.append("file", f);
+  $("cfgmsg").textContent = "";
+  try {
+    const d = await j("/api/config-backup", {method: "POST", body: fd});
+    const n = d.counts || {};
+    $("cfgmsg").textContent = "restored " + (d.applied || []).join(", ") +
+      " (" + (n.peers || 0) + " peers, " + (n.group_bans || 0) + " ignored)";
+    $("cfgfile").value = "";
+    await loadAdmin();
+  } catch (e) { $("cfgmsg").textContent = e.message; }
+};
 
 async function loadModerators() {
   const d = await j("/api/moderators");
