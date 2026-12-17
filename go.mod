@@ -1,6 +1,7 @@
 module openusenet
 
 go 1.25
+toolchain go1.27.5
 
 require (
 	github.com/jackc/pgx/v5 v5.7.4
