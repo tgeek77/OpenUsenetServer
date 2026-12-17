@@ -741,7 +741,9 @@ async function boot() {
     return;
   }
   $("settingsprofile").classList.remove("hidden");
-  let nav = `<button class="navbtn active" data-mode="reader">Reader</button>`;
+  const hasReader = me.reader_enabled !== false;
+  let nav = "";
+  if (hasReader) nav += `<button class="navbtn active" data-mode="reader">Reader</button>`;
   nav += `<button class="navbtn" data-mode="settings">Settings</button>`;
   nav += `<button class="navbtn" data-mode="stats">Stats</button>`;
   if (me.is_admin) {
@@ -754,8 +756,12 @@ async function boot() {
     if (b) setMode(b.dataset.mode);
   };
   $("cfrom").value = defaultFrom(me.user, me.hostname);
-  setMode("reader");
-  await loadSubs();
+  if (hasReader) {
+    setMode("reader");
+    await loadSubs();
+  } else {
+    setMode(me.is_admin ? "admin" : "stats");
+  }
 }
 
 function fillSettings() {
@@ -1196,7 +1202,7 @@ function renderContentStats() {
 }
 
 async function loadStats() {
-  contentStats = await j("/api/reader/stats");
+  contentStats = await j("/api/stats/content");
   document.querySelectorAll("#stats [data-period]").forEach(b => b.classList.toggle("active", b.dataset.period === statsPeriod));
   document.querySelectorAll("#stats [data-top]").forEach(b => b.classList.toggle("active", b.dataset.top === statsTop));
   renderContentStats();
@@ -1682,7 +1688,7 @@ async function loadGroups() {
   const busy = $("busy").checked ? "1" : "0";
   $("gsmsg").textContent = "";
   try {
-    const d = await j("/api/reader/groups?q="+q+"&busy="+busy+"&limit=200");
+    const d = await j("/api/stats/groups?q="+q+"&busy="+busy+"&limit=200");
     const rows = d.groups || [];
     $("groups").innerHTML = rows.map(g =>
       `<tr><td class="mono">${esc(g.name)}</td><td>${esc(g.status)}</td><td>${esc(g.count)}</td><td>${esc(g.description)}</td></tr>`

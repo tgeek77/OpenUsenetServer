@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,9 +46,15 @@ type Portal struct {
 	signMu  sync.Mutex
 	signer  *auth.Signer
 	started time.Time
-	jobsMu  sync.Mutex
-	jobs    map[string]*store.ArchiveJob
-	log     *log.Logger
+	jobsMu         sync.Mutex
+	jobs           map[string]*store.ArchiveJob
+	log            *log.Logger
+	readerURL      string
+	readerProxy    *httputil.ReverseProxy
+	readerProbeCli *http.Client
+	readerProbeMu  sync.Mutex
+	readerProbeAt  time.Time
+	readerProbeOK  bool
 }
 
 func New(cfg config.Config, st store.Store, mbox *archive.MBox, feeder *feed.Feeder, paths *inpaths.Logger, ctl *ops.Controller, lg *log.Logger) *Portal {
@@ -57,10 +64,12 @@ func New(cfg config.Config, st store.Store, mbox *archive.MBox, feeder *feed.Fee
 	if ctl == nil {
 		ctl = ops.New()
 	}
-	return &Portal{
+	p := &Portal{
 		cfg: cfg, st: st, mbox: mbox, feeder: feeder, inpaths: paths, ops: ctl,
 		started: time.Now().UTC(), jobs: map[string]*store.ArchiveJob{}, log: lg,
 	}
+	p.initReaderProxy()
+	return p
 }
 
 func (p *Portal) Handler() http.Handler {
@@ -92,7 +101,10 @@ func (p *Portal) Handler() http.Handler {
 	mux.HandleFunc("/api/alerts", p.withAuth(p.alerts, true))
 	mux.HandleFunc("/api/ops", p.withAuth(p.opsAPI, true))
 	mux.HandleFunc("/api/stats", p.withAuth(p.statsAPI, true))
-	mux.HandleFunc("/api/reader/", p.withAuth(p.reader, false))
+	mux.HandleFunc("/api/stats/content", p.withAuth(p.readerContentStats, false))
+	mux.HandleFunc("/api/stats/groups", p.withAuth(p.readerSearchGroups, false))
+	mux.HandleFunc("/api/post", p.withAuth(p.readerPost, false))
+	mux.HandleFunc("/api/reader/", p.withAuth(p.readerRoute, false))
 	return mux
 }
 
@@ -321,12 +333,13 @@ func (p *Portal) me(w http.ResponseWriter, r *http.Request) {
 		}
 		u, ok := p.currentUser(r)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"needs_setup": need,
-			"user":        publicUser(u),
-			"logged_in":   ok,
-			"hostname":    p.cfg.Server.Hostname,
-			"can_post":    ok && u.MayPost(),
-			"is_admin":    ok && u.IsAdmin(),
+			"needs_setup":    need,
+			"user":           publicUser(u),
+			"logged_in":      ok,
+			"hostname":       p.cfg.Server.Hostname,
+			"can_post":       ok && u.MayPost(),
+			"is_admin":       ok && u.IsAdmin(),
+			"reader_enabled": p.readerAvailable(r.Context()),
 		})
 	case http.MethodPatch:
 		u, ok := p.currentUser(r)

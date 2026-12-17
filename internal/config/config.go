@@ -30,6 +30,16 @@ type Config struct {
 	Control      Control      `yaml:"control"`
 	Archive      Archive      `yaml:"archive"`
 	Watchdog     Watchdog     `yaml:"watchdog"`
+	Reader       Reader       `yaml:"reader"`
+}
+
+// Reader configures how the admin portal integrates with the web newsreader.
+// When URL is set (e.g. http://127.0.0.1:8081), /api/reader/* is proxied to the
+// separate openusenet-reader container and the Reader tab appears only while it
+// is reachable. When Enabled is explicitly false, the reader is disabled.
+type Reader struct {
+	URL     string `yaml:"url"`
+	Enabled *bool  `yaml:"enabled"`
 }
 
 type Server struct {
@@ -534,10 +544,23 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("OPENUSENET_SMTP_SECURITY"); v != "" {
 		cfg.Mail.Security = v
 	}
+	if v := os.Getenv("OPENUSENET_READER_URL"); v != "" {
+		cfg.Reader.URL = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("OPENUSENET_READER"); v != "" {
+		on := v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
+		cfg.Reader.Enabled = &on
+	}
 }
 
 func (c Config) Idle() time.Duration {
 	return time.Duration(c.Limits.IdleSeconds) * time.Second
+}
+
+// PostgresURLFromEnv builds a DSN from POSTGRES_* when POSTGRES_HOST is set
+// (Compose sets this to the postgres service name or 127.0.0.1). User and password are URL-encoded.
+func PostgresURLFromEnv() string {
+	return postgresURLFromEnv()
 }
 
 // postgresURLFromEnv builds a DSN from POSTGRES_* when POSTGRES_HOST is set
