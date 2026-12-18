@@ -113,10 +113,7 @@ func cmdServe(args []string) error {
 		cfg.Listen.HTTP = *httpAddr
 	}
 	if *hostname != "" {
-		cfg.Server.Hostname = *hostname
-		if cfg.Server.Pathhost == cfg.Server.Hostname || cfg.Server.Pathhost == "" {
-			cfg.Server.Pathhost = *hostname
-		}
+		applyHostnameFlag(&cfg, *hostname)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -666,4 +663,22 @@ func splitEq(s string) (string, string, bool) {
 		}
 	}
 	return "", "", false
+}
+
+// applyHostnameFlag sets the hostname from --hostname. A pathhost that only followed the old
+// hostname (config.Load fills an omitted pathhost with it) follows the new one; a pathhost set
+// to something else on purpose stays.
+func applyHostnameFlag(cfg *config.Config, hostname string) {
+	old := cfg.Server.Hostname
+	cfg.Server.Hostname = hostname
+	if cfg.Server.Pathhost == "" || sameHostname(cfg.Server.Pathhost, old) {
+		cfg.Server.Pathhost = hostname
+	}
+}
+
+// sameHostname compares names as config.PathIdentityProblems does: ignoring case, surrounding
+// space and a trailing dot.
+func sameHostname(a, b string) bool {
+	norm := func(s string) string { return strings.TrimSuffix(strings.TrimSpace(s), ".") }
+	return strings.EqualFold(norm(a), norm(b))
 }
