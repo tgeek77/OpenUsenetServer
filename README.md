@@ -1,6 +1,6 @@
 # OpenUsenetServer
 
-**Version 0.8.0**
+**Version 0.9.0**
 
 A modern easy-to-setup NNTP server based on [INN](https://www.eyrie.org/~eagle/software/inn/).
 
@@ -23,6 +23,12 @@ OUS speaks the same protocols and peering habits the network already uses, so yo
 ## Changelog
 
 Since 0.6.0.
+
+### 0.9.0
+
+- Config backup and atomic restore (`/api/config-backup`): export and restore peers, ignored groups, moderator rules, saved mail settings, saved object storage settings, and local/retention-tuned groups while preserving ISC/control origins, user accounts, and articles.
+- Separate web newsreader container (`jsevans/openusenet-reader`): run paired with OpenUsenetServer, omit the newsreader on server-only installs (`OPENUSENET_READER=false`), or run standalone against any NNTP/NNTPS server (`docker-compose.reader.yml`).
+- Optional S3-compatible object storage for article headers and bodies (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, self-hosted S3, etc.), configurable in Admin → Object storage or via `OPENUSENET_S3_*` / `config.yml`, with `openusenet storage status` and `openusenet storage offload`.
 
 ### 0.8.0
 
@@ -79,7 +85,7 @@ printf 'CAPABILITIES\r\nQUIT\r\n' | timeout 3 nc 127.0.0.1 119
 # admin (public): https://$ADMIN_DOMAIN/   # Caddy + Let's Encrypt; see docs/tls.md
 ```
 
-Compose uses `jsevans/openusenet:0.8.0` and `jsevans/openusenet-reader:0.8.0` by default (`OPENUSENET_IMAGE` / `OPENUSENET_READER_IMAGE` override the tags).
+Compose uses `jsevans/openusenet:0.9.0` and `jsevans/openusenet-reader:0.9.0` by default (`OPENUSENET_IMAGE` / `OPENUSENET_READER_IMAGE` override the tags).
 
 ### Running server and newsreader separately
 
@@ -108,7 +114,7 @@ Caddy terminates HTTPS for the admin portal on ports 80/443. Port 8080 is bound 
 Only needed if you are developing OUS or want an unreleased tree:
 
 ```bash
-docker build -t jsevans/openusenet:0.8.0 -t jsevans/openusenet:latest .
+docker build -t jsevans/openusenet:0.9.0 -t jsevans/openusenet:latest .
 # or: docker compose build
 docker compose up -d
 ```

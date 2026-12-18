@@ -60,5 +60,5 @@ const (
 	MaxArtNum  = 2147483647
 )
 
-const Version = "0.8.0"
+const Version = "0.9.0"
 const Software = "OpenUsenetServer"

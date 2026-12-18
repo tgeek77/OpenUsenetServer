@@ -8,7 +8,7 @@
 
 services:
   reader:
-    image: ${OPENUSENET_READER_IMAGE:-docker.io/jsevans/openusenet-reader:0.8.0}
+    image: ${OPENUSENET_READER_IMAGE:-docker.io/jsevans/openusenet-reader:0.9.0}
     ports:
       - "127.0.0.1:8081:8081"
     environment:

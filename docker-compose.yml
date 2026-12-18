@@ -15,7 +15,7 @@ services:
     restart: unless-stopped
 
   openusenet:
-    image: ${OPENUSENET_IMAGE:-docker.io/jsevans/openusenet:0.8.0}
+    image: ${OPENUSENET_IMAGE:-docker.io/jsevans/openusenet:0.9.0}
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,7 +47,7 @@ services:
   # to run OpenUsenetServer without a web newsreader. For standalone reader-only
   # installs against any NNTP server, use docker-compose.reader.yml.
   reader:
-    image: ${OPENUSENET_READER_IMAGE:-docker.io/jsevans/openusenet-reader:0.8.0}
+    image: ${OPENUSENET_READER_IMAGE:-docker.io/jsevans/openusenet-reader:0.9.0}
     depends_on:
       openusenet:
         condition: service_healthy
