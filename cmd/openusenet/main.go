@@ -47,6 +47,8 @@ func run(args []string) error {
 		return cmdUser(args[1:])
 	case "archive":
 		return cmdArchive(args[1:])
+	case "storage":
+		return cmdStorage(args[1:])
 	case "inpaths":
 		return cmdInpaths(args[1:])
 	case "version":
@@ -67,7 +69,8 @@ Commands:
   migrate       Apply PostgreSQL schema and seed groups
   user          Manage users (add first admin, etc.)
   archive       Export/import mbox snapshots (never deletes live articles)
-  inpaths         TOP1000 path statistics (ninpaths-compatible)
+  storage       Inspect or offload article payloads to S3-compatible object storage
+  inpaths       TOP1000 path statistics (ninpaths-compatible)
   healthcheck   Dial NNTP and check the greeting (for Docker HEALTHCHECK)
   version       Print version
 
@@ -122,6 +125,9 @@ func cmdServe(args []string) error {
 		return fmt.Errorf("%v\n  openusenet serve --postgres postgres://USER:PASS@HOST:5432/DB?sslmode=disable", err)
 	}
 	defer func() { _ = st.Close() }()
+	if err := attachObjectStorage(ctx, st, cfg.Storage.Object, true); err != nil {
+		return err
+	}
 	if err := seed(ctx, st, cfg, false); err != nil {
 		return err
 	}
@@ -320,6 +326,9 @@ func cmdArchiveExport(args []string) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
+	if err := attachObjectStorage(ctx, st, cfg.Storage.Object, false); err != nil {
+		return err
+	}
 	res, err := archive.Export(ctx, st, cfg.Archive.ExportDir, *groups)
 	if err != nil {
 		return err
@@ -358,6 +367,9 @@ func cmdArchiveImport(args []string) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
+	if err := attachObjectStorage(ctx, st, cfg.Storage.Object, true); err != nil {
+		return err
+	}
 	var mb *archive.MBox
 	if *spool {
 		mb = archive.New(cfg.Storage.MBoxDir)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"openusenet/internal/mail"
+	"openusenet/internal/objstore"
 	"openusenet/internal/store"
 )
 
@@ -199,4 +200,158 @@ func untar(t *testing.T, raw []byte) map[string][]byte {
 		files[hdr.Name] = body
 	}
 	return files
+}
+
+func TestObjectStorageRoundTripAndBackwardsCompat(t *testing.T) {
+	ctx := context.Background()
+	src := store.NewMemory()
+	want := objstore.Settings{
+		Endpoint:       "https://s3.us-east-1.amazonaws.com",
+		Region:         "us-east-1",
+		Bucket:         "ous-articles",
+		Prefix:         "prod",
+		AccessKey:      "AKIAEXAMPLE",
+		SecretKey:      "super-secret-key",
+		PathStyle:      false,
+		CreateBucket:   true,
+		IndexBodyBytes: 4096,
+	}
+	if err := src.SaveObjectStorageSettings(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := Export(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := untar(t, raw)
+	if _, ok := files["object_storage.json"]; !ok {
+		t.Fatal("object_storage.json missing from export")
+	}
+
+	dst := store.NewMemory()
+	res, err := Restore(ctx, dst, bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Counts["object_storage"] != 1 {
+		t.Fatalf("expected object_storage count=1, got %+v", res.Counts)
+	}
+	got, ok, err := dst.GetObjectStorageSettings(ctx)
+	if err != nil || !ok {
+		t.Fatalf("GetObjectStorageSettings: ok=%v err=%v", ok, err)
+	}
+	if got != want {
+		t.Fatalf("restored object storage mismatch:\ngot  %+v\nwant %+v", got, want)
+	}
+
+	// Older backup without object_storage.json leaves existing settings untouched.
+	legacy := store.NewMemory()
+	legacyRaw, err := Export(ctx, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(ctx, dst, bytes.NewReader(legacyRaw)); err != nil {
+		t.Fatal(err)
+	}
+	still, ok, err := dst.GetObjectStorageSettings(ctx)
+	if err != nil || !ok || still != want {
+		t.Fatalf("older backup clobbered object storage: ok=%v %+v %v", ok, still, err)
+	}
+}
+
+func TestRestorePreservesISCGroupOrigin(t *testing.T) {
+	ctx := context.Background()
+	src := store.NewMemory()
+	// Seed an ISC group and tune its retention so Export includes it.
+	if err := src.EnsureGroups(ctx, []store.Group{{Name: "comp.lang.go", Description: "Old desc", Status: "y"}}); err != nil {
+		t.Fatal(err)
+	}
+	days := 14
+	if err := src.SetGroupRetention(ctx, "comp.lang.go", &days, store.RetentionModeAuto); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := Export(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Restore onto a server that already has comp.lang.go from ISC sync.
+	dst := store.NewMemory()
+	if err := dst.EnsureGroups(ctx, []store.Group{{Name: "comp.lang.go", Description: "Old desc", Status: "y"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(ctx, dst, bytes.NewReader(raw)); err != nil {
+		t.Fatal(err)
+	}
+	g, err := dst.GetGroup(ctx, "comp.lang.go")
+	if err != nil || g == nil {
+		t.Fatalf("GetGroup: %v %v", g, err)
+	}
+	if g.Origin != store.OriginISC {
+		t.Fatalf("expected origin=%q, got %q", store.OriginISC, g.Origin)
+	}
+	if g.RetentionDays == nil || *g.RetentionDays != 14 {
+		t.Fatalf("expected retention=14, got %+v", g.RetentionDays)
+	}
+	// Subsequent ISC sync must still be able to update the group.
+	if err := dst.EnsureGroups(ctx, []store.Group{{Name: "comp.lang.go", Description: "Updated by ISC", Status: "m"}}); err != nil {
+		t.Fatal(err)
+	}
+	g, _ = dst.GetGroup(ctx, "comp.lang.go")
+	if g.Description != "Updated by ISC" || g.Status != "m" {
+		t.Fatalf("ISC sync failed to update restored ISC group: %+v", g)
+	}
+
+	// Restore onto a fresh server (before ISC sync) also keeps origin=isc.
+	fresh := store.NewMemory()
+	if _, err := Restore(ctx, fresh, bytes.NewReader(raw)); err != nil {
+		t.Fatal(err)
+	}
+	gf, _ := fresh.GetGroup(ctx, "comp.lang.go")
+	if gf == nil || gf.Origin != store.OriginISC {
+		t.Fatalf("fresh restore expected origin=isc, got %+v", gf)
+	}
+}
+
+func TestRestoreConfigIsAtomicOnError(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemory()
+	if _, err := st.CreatePeer(ctx, store.Peer{Name: "keep", Host: "keep.example", Port: 119}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddGroupBan(ctx, "alt.binaries.*"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddModeratorRule(ctx, "local.*", "mod@example.org"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Invalid group status inside RestoreConfig must leave peers, bans, and moderators intact.
+	emptyPeers := []store.Peer{}
+	emptyBans := []string{}
+	emptyMods := []store.ModeratorRule{}
+	badGroups := []store.GroupRestore{{Name: "local.bad", Status: "z"}}
+	err := st.RestoreConfig(ctx, store.ConfigRestore{
+		Peers:      &emptyPeers,
+		GroupBans:  &emptyBans,
+		Moderators: &emptyMods,
+		Groups:     &badGroups,
+	})
+	if err == nil {
+		t.Fatal("expected error for invalid group status")
+	}
+	peers, _ := st.ListPeers(ctx)
+	bans, _ := st.ListGroupBans(ctx)
+	mods, _ := st.ListModeratorRules(ctx)
+	if len(peers) != 1 || peers[0].Host != "keep.example" {
+		t.Fatalf("peers clobbered on failed restore: %+v", peers)
+	}
+	if len(bans) != 1 || bans[0] != "alt.binaries.*" {
+		t.Fatalf("bans clobbered on failed restore: %+v", bans)
+	}
+	if len(mods) != 1 || mods[0].Pattern != "local.*" {
+		t.Fatalf("moderator rules clobbered on failed restore: %+v", mods)
+	}
 }

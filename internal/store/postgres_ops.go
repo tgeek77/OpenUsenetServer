@@ -88,7 +88,8 @@ func (p *Postgres) CancelMessageID(ctx context.Context, msgid string) (bool, err
 	if _, err := tx.Exec(ctx, `DELETE FROM overview WHERE article_id=$1`, artID); err != nil {
 		return false, err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM articles WHERE id=$1`, artID); err != nil {
+	var objKey string
+	if err := tx.QueryRow(ctx, `DELETE FROM articles WHERE id=$1 RETURNING object_key`, artID).Scan(&objKey); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -119,6 +120,9 @@ func (p *Postgres) CancelMessageID(ctx context.Context, msgid string) (bool, err
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
+	if objKey != "" {
+		p.deleteObjectsBestEffort(ctx, []string{objKey})
+	}
 	return true, nil
 }
 
@@ -137,12 +141,29 @@ func (p *Postgres) DeleteGroup(ctx context.Context, name string) error {
 		return err
 	}
 	// Delete articles that only appear in this group.
-	if _, err := tx.Exec(ctx, `
+	delRows, err := tx.Query(ctx, `
 		DELETE FROM articles a
 		WHERE a.id IN (SELECT article_id FROM overview WHERE group_id=$1)
 		  AND NOT EXISTS (
 			SELECT 1 FROM overview o WHERE o.article_id=a.id AND o.group_id<>$1
-		  )`, gid); err != nil {
+		  )
+		RETURNING a.object_key`, gid)
+	if err != nil {
+		return err
+	}
+	var objKeys []string
+	for delRows.Next() {
+		var k string
+		if err := delRows.Scan(&k); err != nil {
+			delRows.Close()
+			return err
+		}
+		if k != "" {
+			objKeys = append(objKeys, k)
+		}
+	}
+	delRows.Close()
+	if err := delRows.Err(); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM overview WHERE group_id=$1`, gid); err != nil {
@@ -157,7 +178,11 @@ func (p *Postgres) DeleteGroup(ctx context.Context, name string) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM newsgroups WHERE id=$1`, gid); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	p.deleteObjectsBestEffort(ctx, objKeys)
+	return nil
 }
 
 func (p *Postgres) EnqueueFeed(ctx context.Context, peerID int64, msgid string) error {

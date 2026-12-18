@@ -15,6 +15,7 @@ import (
 
 	"openusenet/internal/config"
 	"openusenet/internal/nntp"
+	"openusenet/internal/objstore"
 	"openusenet/internal/reader"
 	"openusenet/internal/store"
 )
@@ -96,6 +97,23 @@ func cmdServe(args []string) error {
 			return fmt.Errorf("paired mode postgres: %w", err)
 		}
 		defer func() { _ = st.Close() }()
+		var fallback objstore.Settings
+		if objCfg := config.ObjectStorageFromEnv(); objCfg.Enabled() {
+			fallback = objstore.Settings{
+				Endpoint:       objCfg.Endpoint,
+				Region:         objCfg.Region,
+				Bucket:         objCfg.Bucket,
+				Prefix:         objCfg.Prefix,
+				AccessKey:      objCfg.AccessKey,
+				SecretKey:      objCfg.SecretKey,
+				PathStyle:      objCfg.UsePathStyle(),
+				CreateBucket:   false,
+				IndexBodyBytes: objCfg.IndexBodyBytes,
+			}.Normalize()
+		}
+		if err := st.EnableObjectStoreSync(ctx, fallback, log.Default()); err != nil {
+			return fmt.Errorf("paired mode object storage: %w", err)
+		}
 		sURL := strings.TrimSpace(*serverURL)
 		if sURL == "" {
 			sURL = "http://127.0.0.1:8080"

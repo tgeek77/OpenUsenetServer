@@ -22,6 +22,7 @@ import (
 
 	"openusenet/internal/mail"
 	"openusenet/internal/moderate"
+	"openusenet/internal/objstore"
 	"openusenet/internal/store"
 )
 
@@ -45,19 +46,21 @@ type Manifest struct {
 
 // Result reports which sections a restore applied.
 type Result struct {
-	Format  int            `json:"format"`
-	Applied []string       `json:"applied"`
-	Skipped []string       `json:"skipped,omitempty"`
-	Ignored []string       `json:"ignored,omitempty"`
-	Counts  map[string]int `json:"counts,omitempty"`
+	Format   int            `json:"format"`
+	Applied  []string       `json:"applied"`
+	Skipped  []string       `json:"skipped,omitempty"`
+	Ignored  []string       `json:"ignored,omitempty"`
+	Counts   map[string]int `json:"counts,omitempty"`
+	Warnings []string       `json:"warnings,omitempty"`
 }
 
 const (
-	sectionPeers      = "peers"
-	sectionBans       = "group_bans"
-	sectionModerators = "moderator_rules"
-	sectionMail       = "mail"
-	sectionGroups     = "groups"
+	sectionPeers         = "peers"
+	sectionBans          = "group_bans"
+	sectionModerators    = "moderator_rules"
+	sectionMail          = "mail"
+	sectionObjectStorage = "object_storage"
+	sectionGroups        = "groups"
 )
 
 var sectionFiles = []struct {
@@ -68,6 +71,7 @@ var sectionFiles = []struct {
 	{sectionBans, "group_bans.json"},
 	{sectionModerators, "moderator_rules.json"},
 	{sectionMail, "mail.json"},
+	{sectionObjectStorage, "object_storage.json"},
 	{sectionGroups, "groups.json"},
 }
 
@@ -137,6 +141,17 @@ func Export(ctx context.Context, st store.Store) ([]byte, error) {
 			return nil, err
 		}
 		sections = append(sections, sectionMail)
+	}
+
+	objSaved, objOK, err := st.GetObjectStorageSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if objOK {
+		if files["object_storage.json"], err = marshal(objSaved.Normalize()); err != nil {
+			return nil, err
+		}
+		sections = append(sections, sectionObjectStorage)
 	}
 
 	groups, err := st.ListGroups(ctx, "")
@@ -214,17 +229,13 @@ func Restore(ctx context.Context, st store.Store, r io.Reader) (Result, error) {
 		}
 	}
 
-	var peers []store.Peer
-	var bans []string
-	var rules []store.ModeratorRule
-	var mailSettings *mail.Settings
-	var groups []groupDoc
+	var restore store.ConfigRestore
 	if raw, ok := files["peers.json"]; ok {
 		parsed, err := parsePeers(raw)
 		if err != nil {
 			return Result{}, err
 		}
-		peers = parsed
+		restore.Peers = &parsed
 		res.Applied = append(res.Applied, sectionPeers)
 		res.Counts[sectionPeers] = len(parsed)
 	}
@@ -233,7 +244,7 @@ func Restore(ctx context.Context, st store.Store, r io.Reader) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		bans = parsed
+		restore.GroupBans = &parsed
 		res.Applied = append(res.Applied, sectionBans)
 		res.Counts[sectionBans] = len(parsed)
 	}
@@ -242,7 +253,7 @@ func Restore(ctx context.Context, st store.Store, r io.Reader) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		rules = parsed
+		restore.Moderators = &parsed
 		res.Applied = append(res.Applied, sectionModerators)
 		res.Counts[sectionModerators] = len(parsed)
 	}
@@ -251,44 +262,42 @@ func Restore(ctx context.Context, st store.Store, r io.Reader) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		mailSettings = &parsed
+		restore.Mail = &parsed
 		res.Applied = append(res.Applied, sectionMail)
 		res.Counts[sectionMail] = 1
+	}
+	if raw, ok := files["object_storage.json"]; ok {
+		parsed, err := parseObjectStorage(raw)
+		if err != nil {
+			return Result{}, err
+		}
+		restore.ObjectStorage = &parsed
+		res.Applied = append(res.Applied, sectionObjectStorage)
+		res.Counts[sectionObjectStorage] = 1
 	}
 	if raw, ok := files["groups.json"]; ok {
 		parsed, err := parseGroups(raw)
 		if err != nil {
 			return Result{}, err
 		}
-		groups = parsed
+		gr := make([]store.GroupRestore, 0, len(parsed))
+		for _, d := range parsed {
+			gr = append(gr, store.GroupRestore{
+				Name:          d.Name,
+				Description:   d.Description,
+				Status:        d.Status,
+				RetentionDays: d.RetentionDays,
+				RetentionMode: d.RetentionMode,
+				Origin:        d.Origin,
+			})
+		}
+		restore.Groups = &gr
 		res.Applied = append(res.Applied, sectionGroups)
 		res.Counts[sectionGroups] = len(parsed)
 	}
 
-	if _, ok := files["peers.json"]; ok {
-		if err := applyPeers(ctx, st, peers); err != nil {
-			return Result{}, err
-		}
-	}
-	if _, ok := files["group_bans.json"]; ok {
-		if err := applyBans(ctx, st, bans); err != nil {
-			return Result{}, err
-		}
-	}
-	if _, ok := files["moderator_rules.json"]; ok {
-		if err := applyModerators(ctx, st, rules); err != nil {
-			return Result{}, err
-		}
-	}
-	if mailSettings != nil {
-		if err := st.SaveMailSettings(ctx, *mailSettings); err != nil {
-			return Result{}, fmt.Errorf("mail: %w", err)
-		}
-	}
-	if _, ok := files["groups.json"]; ok {
-		if err := applyGroups(ctx, st, groups); err != nil {
-			return Result{}, err
-		}
+	if err := st.RestoreConfig(ctx, restore); err != nil {
+		return Result{}, err
 	}
 	return res, nil
 }
@@ -395,24 +404,6 @@ func parsePeers(raw []byte) ([]store.Peer, error) {
 	return peers, nil
 }
 
-func applyPeers(ctx context.Context, st store.Store, peers []store.Peer) error {
-	existing, err := st.ListPeers(ctx)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if err := st.DeletePeer(ctx, p.ID); err != nil {
-			return err
-		}
-	}
-	for _, p := range peers {
-		if _, err := st.CreatePeer(ctx, p); err != nil {
-			return fmt.Errorf("peers: %w", err)
-		}
-	}
-	return nil
-}
-
 func parseBans(raw []byte) ([]string, error) {
 	var doc banDoc
 	if err := decode(raw, &doc); err != nil {
@@ -432,24 +423,6 @@ func parseBans(raw []byte) ([]string, error) {
 		patterns = append(patterns, p)
 	}
 	return patterns, nil
-}
-
-func applyBans(ctx context.Context, st store.Store, patterns []string) error {
-	existing, err := st.ListGroupBans(ctx)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if err := st.DeleteGroupBan(ctx, p); err != nil {
-			return err
-		}
-	}
-	for _, p := range patterns {
-		if err := st.AddGroupBan(ctx, p); err != nil {
-			return fmt.Errorf("group bans: %w", err)
-		}
-	}
-	return nil
 }
 
 func parseModerators(raw []byte) ([]store.ModeratorRule, error) {
@@ -473,24 +446,6 @@ func parseModerators(raw []byte) ([]store.ModeratorRule, error) {
 	return rules, nil
 }
 
-func applyModerators(ctx context.Context, st store.Store, rules []store.ModeratorRule) error {
-	existing, err := st.ListModeratorRules(ctx)
-	if err != nil {
-		return err
-	}
-	for _, r := range existing {
-		if err := st.DeleteModeratorRule(ctx, r.Pattern); err != nil {
-			return err
-		}
-	}
-	for _, r := range rules {
-		if err := st.AddModeratorRule(ctx, r.Pattern, r.Address); err != nil {
-			return fmt.Errorf("moderator rules: %w", err)
-		}
-	}
-	return nil
-}
-
 func parseMail(raw []byte) (mail.Settings, error) {
 	var doc mailDoc
 	if err := decode(raw, &doc); err != nil {
@@ -499,6 +454,18 @@ func parseMail(raw []byte) (mail.Settings, error) {
 	s := doc.settings()
 	if err := s.Validate(); err != nil {
 		return mail.Settings{}, fmt.Errorf("mail: %w", err)
+	}
+	return s, nil
+}
+
+func parseObjectStorage(raw []byte) (objstore.Settings, error) {
+	var s objstore.Settings
+	if err := decode(raw, &s); err != nil {
+		return objstore.Settings{}, fmt.Errorf("object_storage: %w", err)
+	}
+	s = s.Normalize()
+	if err := s.Validate(); err != nil {
+		return objstore.Settings{}, fmt.Errorf("object_storage: %w", err)
 	}
 	return s, nil
 }
@@ -542,18 +509,6 @@ func parseGroups(raw []byte) ([]groupDoc, error) {
 		docs[i].RetentionMode = mode
 	}
 	return docs, nil
-}
-
-func applyGroups(ctx context.Context, st store.Store, docs []groupDoc) error {
-	for _, d := range docs {
-		if err := st.EnsureGroup(ctx, d.Name, d.Description, d.Status); err != nil {
-			return fmt.Errorf("groups: %w", err)
-		}
-		if err := st.SetGroupRetention(ctx, d.Name, d.RetentionDays, d.RetentionMode); err != nil {
-			return fmt.Errorf("groups: %w", err)
-		}
-	}
-	return nil
 }
 
 func marshal(v any) ([]byte, error) {

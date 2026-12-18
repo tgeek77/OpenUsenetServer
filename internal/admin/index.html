@@ -422,7 +422,7 @@ button.ovitem .depth { color: var(--muted); }
   <div class="cards" id="cards"></div>
   <section class="panel" id="cfgbackup">
     <h2>Config backup</h2>
-    <p class="help">Download a gzip tarball of this server's configuration: peers (including peer passwords), ignored groups, moderator addresses, the saved mail server, and local or retention-tuned groups. User accounts are not included. Restore replaces those sections from the file and leaves everything else, including accounts and articles, in place. A newer OpenUsenetServer can restore a backup from this version.</p>
+    <p class="help">Download a gzip tarball of this server's configuration: peers (including peer passwords), ignored groups, moderator addresses, the saved mail server, saved object storage settings, and local or retention-tuned groups. User accounts are not included. Restore replaces those sections from the file and leaves everything else, including accounts and articles, in place. A newer OpenUsenetServer can restore a backup from this version.</p>
     <div class="row">
       <button id="cfgexport">Download backup</button>
       <input id="cfgfile" type="file" accept=".gz,.tgz,application/gzip">
@@ -508,6 +508,30 @@ button.ovitem .depth { color: var(--muted); }
       <input id="mailtestto" placeholder="test recipient" size="28" autocomplete="off">
       <button class="secondary" id="mailtest">Send test</button>
       <span class="mono" id="mailmsg"></span>
+    </div>
+  </section>
+  <section class="panel" id="storagepanel">
+    <h2>Object storage</h2>
+    <p class="help">Optional S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, etc.) for article headers and bodies so PostgreSQL only stores config, group/overview metadata, and history. The secret key is not shown again after saving; leave it blank to keep the saved one. Clear Endpoint and Bucket to fall back to PostgreSQL-only storage. Saved settings are included in Config backup.</p>
+    <p class="mono" id="storsrc"></p>
+    <div class="grid2">
+      <label>Endpoint <input id="storep" placeholder="https://s3.us-east-1.amazonaws.com" autocomplete="off"></label>
+      <label>Bucket <input id="storbkt" placeholder="openusenet-articles" autocomplete="off"></label>
+      <label>Region <input id="storreg" placeholder="us-east-1" autocomplete="off"></label>
+      <label>Prefix <input id="storpre" placeholder="optional" autocomplete="off"></label>
+      <label>Access key <input id="storak" placeholder="access key id" autocomplete="off"></label>
+      <label>Secret key <input id="storsk" type="password" autocomplete="new-password" placeholder="secret access key"></label>
+      <label>FTS body bytes <input id="storfts" type="number" min="0" placeholder="0 (subject/from only)"></label>
+    </div>
+    <div class="row">
+      <label class="help"><input type="checkbox" id="storpath"> Path-style URLs</label>
+      <label class="help"><input type="checkbox" id="storcreate" checked> Auto-create bucket</label>
+      <label class="help"><input type="checkbox" id="storclear"> Clear saved secret</label>
+    </div>
+    <div class="row">
+      <button id="storsave">Save</button>
+      <button class="secondary" id="stortest">Test connection</button>
+      <span class="mono" id="stormsg"></span>
     </div>
   </section>
   <section class="panel" id="modpanel">
@@ -1115,9 +1139,14 @@ async function loadOps() {
   const d = await j("/api/ops");
   const o = d.ops || {};
   $("opsmode").textContent = (o.mode || "?") + (o.reason ? (" — " + o.reason) : "") + " (" + (o.changed_by||"") + ")";
+  const st = d.storage || {};
+  const stLabel = st.mode === "object"
+    ? ("object (" + (st.object_articles||0) + ")")
+    : ((st.mode || "postgres") + " (" + (st.postgres_articles||0) + ")");
   $("opscards").innerHTML = [
     ["Mode", o.mode], ["Readers", o.readers_enabled?"on":"off"], ["Peers", o.peers_enabled?"on":"off"],
     ["Watchdog", o.watchdog_enabled?"on":"off"], ["Queue", o.feed_queue_depth||0],
+    ["Storage", stLabel],
     ["Load1", (o.load1||0).toFixed ? o.load1.toFixed(2) : o.load1],
     ["Disk %", (o.disk_used_pct||0).toFixed ? o.disk_used_pct.toFixed(1) : o.disk_used_pct],
   ].map(([l,n]) => `<div class="card"><div class="n">${esc(n)}</div><div class="l">${esc(l)}</div></div>`).join("");
@@ -1294,7 +1323,7 @@ $("banadd").onclick = async () => {
 };
 
 async function loadAdmin() {
-  await Promise.all([loadStatus(), loadUsers(), loadJobs(), loadBans(), loadMail(), loadModerators()]);
+  await Promise.all([loadStatus(), loadUsers(), loadJobs(), loadBans(), loadMail(), loadStorage(), loadModerators()]);
 }
 
 $("cfgexport").onclick = async () => {
@@ -1320,15 +1349,17 @@ $("cfgexport").onclick = async () => {
 $("cfgrestore").onclick = async () => {
   const f = $("cfgfile").files && $("cfgfile").files[0];
   if (!f) { $("cfgmsg").textContent = "choose a backup first"; return; }
-  if (!confirm("Replace peers, ignored groups, moderator rules, saved mail, and saved group settings from this backup? User accounts and articles stay as they are.")) return;
+  if (!confirm("Replace peers, ignored groups, moderator rules, saved mail, saved object storage, and saved group settings from this backup? User accounts and articles stay as they are.")) return;
   const fd = new FormData();
   fd.append("file", f);
   $("cfgmsg").textContent = "";
   try {
     const d = await j("/api/config-backup", {method: "POST", body: fd});
     const n = d.counts || {};
-    $("cfgmsg").textContent = "restored " + (d.applied || []).join(", ") +
+    let msg = "restored " + (d.applied || []).join(", ") +
       " (" + (n.peers || 0) + " peers, " + (n.group_bans || 0) + " ignored)";
+    if (d.warnings && d.warnings.length) msg += " — warnings: " + d.warnings.join("; ");
+    $("cfgmsg").textContent = msg;
     $("cfgfile").value = "";
     await loadAdmin();
   } catch (e) { $("cfgmsg").textContent = e.message; }
@@ -1415,6 +1446,55 @@ $("mailtest").onclick = async () => {
     });
     $("mailmsg").textContent = "test sent";
   } catch (e) { $("mailmsg").textContent = e.message; }
+};
+
+async function loadStorage() {
+  const d = await j("/api/storage");
+  $("storep").value = d.endpoint || "";
+  $("storbkt").value = d.bucket || "";
+  $("storreg").value = d.region || "";
+  $("storpre").value = d.prefix || "";
+  $("storak").value = d.access_key || "";
+  $("storsk").value = "";
+  $("storclear").checked = false;
+  $("storsk").placeholder = d.secret_key_set ? "saved — leave blank to keep" : "secret access key";
+  $("storpath").checked = !!d.path_style;
+  $("storcreate").checked = d.create_bucket !== false;
+  $("storfts").value = d.index_body_bytes || 0;
+  if (d.saved) $("storsrc").textContent = d.configured ? "Stored on this server (active)." : "Stored on this server (disabled — PostgreSQL only).";
+  else if (d.configured) $("storsrc").textContent = "From config/env. Save to store it on this server and include in backups.";
+  else $("storsrc").textContent = "Not configured (using PostgreSQL for articles).";
+}
+
+$("storsave").onclick = async () => {
+  $("stormsg").textContent = "";
+  try {
+    await j("/api/storage", {
+      method: "PUT", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        endpoint: $("storep").value,
+        bucket: $("storbkt").value,
+        region: $("storreg").value,
+        prefix: $("storpre").value,
+        access_key: $("storak").value,
+        secret_key: $("storsk").value,
+        clear_secret: $("storclear").checked,
+        path_style: $("storpath").checked,
+        create_bucket: $("storcreate").checked,
+        index_body_bytes: Number($("storfts").value) || 0
+      })
+    });
+    $("stormsg").textContent = "saved";
+    await loadStorage();
+  } catch (e) { $("stormsg").textContent = e.message; }
+};
+
+$("stortest").onclick = async () => {
+  $("stormsg").textContent = "testing…";
+  try {
+    const r = await j("/api/storage/test", {method: "POST"});
+    $("stormsg").textContent = "ok (" + (r.bucket || "connected") + ")";
+  } catch (e) { $("stormsg").textContent = e.message; }
 };
 // Peers
 let peerEdit = null;

@@ -290,13 +290,30 @@ func (p *Postgres) Expire(ctx context.Context, historyDays int) (ExpireResult, e
 	}
 	res.OverviewRemoved = int(tag.RowsAffected())
 
-	tag, err = p.pool.Exec(ctx, `
+	rows, err := p.pool.Query(ctx, `
 		DELETE FROM articles a
-		WHERE NOT EXISTS (SELECT 1 FROM overview o WHERE o.article_id = a.id)`)
+		WHERE NOT EXISTS (SELECT 1 FROM overview o WHERE o.article_id = a.id)
+		RETURNING a.object_key`)
 	if err != nil {
 		return res, err
 	}
-	res.ArticlesRemoved = int(tag.RowsAffected())
+	var objKeys []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			rows.Close()
+			return res, err
+		}
+		res.ArticlesRemoved++
+		if k != "" {
+			objKeys = append(objKeys, k)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return res, err
+	}
+	p.deleteObjectsBestEffort(ctx, objKeys)
 
 	if historyDays > 0 {
 		tag, err = p.pool.Exec(ctx, `

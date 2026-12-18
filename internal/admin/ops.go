@@ -14,7 +14,20 @@ import (
 func (p *Portal) opsAPI(w http.ResponseWriter, r *http.Request, _ store.User) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, map[string]any{"ops": p.ops.Snapshot()})
+		resp := map[string]any{"ops": p.ops.Snapshot()}
+		if st, err := p.st.StorageStats(r.Context()); err == nil {
+			objCfg, _, _ := p.effectiveObjectStorage(r.Context())
+			resp["storage"] = map[string]any{
+				"mode":              st.Mode,
+				"bucket":            objCfg.Bucket,
+				"endpoint":          objCfg.Endpoint,
+				"postgres_articles": st.PostgresArticles,
+				"object_articles":   st.ObjectArticles,
+				"postgres_bytes":    st.PostgresBytes,
+				"object_bytes":      st.ObjectBytes,
+			}
+		}
+		writeJSON(w, http.StatusOK, resp)
 	case http.MethodPost:
 		var in struct {
 			Action  string `json:"action"`

@@ -36,6 +36,12 @@ func (p *Portal) configBackup(w http.ResponseWriter, r *http.Request, _ store.Us
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
+		if err := p.applyLiveObjectStorage(r.Context(), true); err != nil {
+			if p.log != nil {
+				p.log.Printf("apply restored object storage: %v", err)
+			}
+			res.Warnings = append(res.Warnings, "object_storage: "+err.Error())
+		}
 		if p.log != nil {
 			p.log.Printf("config backup restored applied=%s", strings.Join(res.Applied, ","))
 		}

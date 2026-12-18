@@ -93,6 +93,12 @@ The web newsreader runs in its own container (`reader`, image `jsevans/openusene
   # open http://127.0.0.1:8081/ and configure your NNTP server under Settings
   ```
 
+### Optional S3-compatible object storage
+
+PostgreSQL still holds config, users, peers, history, and overview metadata, while article headers and bodies can be offloaded to any S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, self-hosted S3, etc.). Configure it in **Admin → Object storage** (stored in PostgreSQL and included in **Config backup**), or via `OPENUSENET_S3_ENDPOINT`, `OPENUSENET_S3_BUCKET`, `OPENUSENET_S3_ACCESS_KEY`, and `OPENUSENET_S3_SECRET_KEY` in `.env` (or `storage.object` in `config.yml`).
+
+Existing PostgreSQL-stored articles remain readable seamlessly, and can be moved into the bucket on demand with `openusenet storage offload` (check counts with `openusenet storage status`).
+
 Default seed group: `local.test`, plus the ISC `active` / `newsgroups` files from https://ftp.isc.org/usenet/CONFIG/ (pulled on `openusenet migrate`).
 
 Caddy terminates HTTPS for the admin portal on ports 80/443. Port 8080 is bound to localhost only. NNTPS (563) is not enabled in Compose yet; cleartext NNTP on 119 is what peers use today.
