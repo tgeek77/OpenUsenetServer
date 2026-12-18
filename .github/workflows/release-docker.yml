@@ -54,11 +54,14 @@ jobs:
             exit 1
           fi
           TAGS="docker.io/jsevans/openusenet:${VERSION}"
+          READER_TAGS="docker.io/jsevans/openusenet-reader:${VERSION}"
           if [ "$IS_PRERELEASE" != "true" ]; then
             TAGS="${TAGS},docker.io/jsevans/openusenet:latest"
+            READER_TAGS="${READER_TAGS},docker.io/jsevans/openusenet-reader:latest"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+          echo "reader_tags=${READER_TAGS}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -69,14 +72,29 @@ jobs:
           username: jsevans
           password: ${{ secrets.DOCKER }}
 
-      - name: Build and push
+      - name: Build and push server image
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,mode=max,scope=server
+          labels: |
+            org.opencontainers.image.source=https://github.com/tgeek77/OpenUsenetServer
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Build and push reader image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.reader
+          push: true
+          tags: ${{ steps.meta.outputs.reader_tags }}
+          cache-from: type=gha,scope=reader
+          cache-to: type=gha,mode=max,scope=reader
           labels: |
             org.opencontainers.image.source=https://github.com/tgeek77/OpenUsenetServer
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}

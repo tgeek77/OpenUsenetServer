@@ -7,7 +7,6 @@
 # internal CA; browsers will warn. Prefer http://127.0.0.1:8080/ for admin on a laptop.
 #
 # NNTPS (563) is not terminated here yet — see docs/tls.md.
-
 {
 	# Empty email is fine for localhost / internal TLS.
 	email {$ACME_EMAIL}
@@ -21,5 +20,5 @@
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
-	reverse_proxy openusenet:8080
+	reverse_proxy {$OPENUSENET_UPSTREAM:127.0.0.1:8080}
 }

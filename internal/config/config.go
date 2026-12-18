@@ -30,6 +30,16 @@ type Config struct {
 	Control      Control      `yaml:"control"`
 	Archive      Archive      `yaml:"archive"`
 	Watchdog     Watchdog     `yaml:"watchdog"`
+	Reader       Reader       `yaml:"reader"`
+}
+
+// Reader configures how the admin portal integrates with the web newsreader.
+// When URL is set (e.g. http://127.0.0.1:8081), /api/reader/* is proxied to the
+// separate openusenet-reader container and the Reader tab appears only while it
+// is reachable. When Enabled is explicitly false, the reader is disabled.
+type Reader struct {
+	URL     string `yaml:"url"`
+	Enabled *bool  `yaml:"enabled"`
 }
 
 type Server struct {
@@ -55,8 +65,46 @@ func (t TLS) Enabled() bool {
 }
 
 type Storage struct {
-	Postgres string `yaml:"postgres"`
-	MBoxDir  string `yaml:"mbox_dir"` // live append-on-POST mbox spool
+	Postgres string        `yaml:"postgres"`
+	MBoxDir  string        `yaml:"mbox_dir"` // live append-on-POST mbox spool
+	Object   ObjectStorage `yaml:"object"`   // optional S3-compatible article payload storage
+}
+
+// ObjectStorage offloads article headers and bodies to an S3-compatible bucket
+// (MinIO, AWS S3, Cloudflare R2, Backblaze B2, Garage, Ceph RGW, etc.) while
+// PostgreSQL keeps config, group/overview metadata, and history.
+type ObjectStorage struct {
+	Endpoint       string `yaml:"endpoint"`         // e.g. http://127.0.0.1:9000
+	Region         string `yaml:"region"`           // default us-east-1
+	Bucket         string `yaml:"bucket"`           // e.g. openusenet-articles
+	Prefix         string `yaml:"prefix"`           // optional key prefix
+	AccessKey      string `yaml:"access_key"`       // S3 access key ID
+	SecretKey      string `yaml:"secret_key"`       // S3 secret access key
+	PathStyle      *bool  `yaml:"path_style"`       // default true for non-AWS endpoints
+	CreateBucket   *bool  `yaml:"create_bucket"`    // default true
+	IndexBodyBytes int    `yaml:"index_body_bytes"` // optional: bytes of text body indexed in Postgres FTS (0 = subject/from only)
+}
+
+func (o ObjectStorage) Enabled() bool {
+	return strings.TrimSpace(o.Endpoint) != "" && strings.TrimSpace(o.Bucket) != ""
+}
+
+func (o ObjectStorage) UsePathStyle() bool {
+	if o.PathStyle != nil {
+		return *o.PathStyle
+	}
+	ep := strings.ToLower(strings.TrimSpace(o.Endpoint))
+	if ep == "" {
+		return false
+	}
+	return !strings.Contains(ep, "amazonaws.com")
+}
+
+func (o ObjectStorage) ShouldCreateBucket() bool {
+	if o.CreateBucket != nil {
+		return *o.CreateBucket
+	}
+	return true
 }
 
 // Retention controls article lifetime, binary-flood quotas, and user upload limits.
@@ -534,10 +582,66 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("OPENUSENET_SMTP_SECURITY"); v != "" {
 		cfg.Mail.Security = v
 	}
+	if v := os.Getenv("OPENUSENET_READER_URL"); v != "" {
+		cfg.Reader.URL = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("OPENUSENET_READER"); v != "" {
+		on := v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
+		cfg.Reader.Enabled = &on
+	}
+	applyObjectStorageEnv(&cfg.Storage.Object)
+}
+
+// ObjectStorageFromEnv reads OPENUSENET_S3_* environment variables (used by
+// openusenet-reader in paired mode when it opens PostgreSQL without config.yml).
+func ObjectStorageFromEnv() ObjectStorage {
+	var o ObjectStorage
+	applyObjectStorageEnv(&o)
+	return o
+}
+
+func applyObjectStorageEnv(o *ObjectStorage) {
+	if v := strings.TrimSpace(os.Getenv("OPENUSENET_S3_ENDPOINT")); v != "" {
+		o.Endpoint = v
+	}
+	if v := strings.TrimSpace(os.Getenv("OPENUSENET_S3_REGION")); v != "" {
+		o.Region = v
+	}
+	if v := strings.TrimSpace(os.Getenv("OPENUSENET_S3_BUCKET")); v != "" {
+		o.Bucket = v
+	}
+	if v := strings.TrimSpace(os.Getenv("OPENUSENET_S3_PREFIX")); v != "" {
+		o.Prefix = v
+	}
+	if v := strings.TrimSpace(os.Getenv("OPENUSENET_S3_ACCESS_KEY")); v != "" {
+		o.AccessKey = v
+	}
+	if v := strings.TrimSpace(os.Getenv("OPENUSENET_S3_SECRET_KEY")); v != "" {
+		o.SecretKey = v
+	}
+	if v := strings.TrimSpace(os.Getenv("OPENUSENET_S3_PATH_STYLE")); v != "" {
+		on := v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
+		o.PathStyle = &on
+	}
+	if v := strings.TrimSpace(os.Getenv("OPENUSENET_S3_CREATE_BUCKET")); v != "" {
+		on := v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
+		o.CreateBucket = &on
+	}
+	if v := strings.TrimSpace(os.Getenv("OPENUSENET_S3_INDEX_BODY_BYTES")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			o.IndexBodyBytes = n
+		}
+	}
 }
 
 func (c Config) Idle() time.Duration {
 	return time.Duration(c.Limits.IdleSeconds) * time.Second
+}
+
+// PostgresURLFromEnv builds a DSN from POSTGRES_* when POSTGRES_HOST is set
+// (Compose sets this to the postgres service name or 127.0.0.1). User and password are URL-encoded.
+func PostgresURLFromEnv() string {
+	return postgresURLFromEnv()
 }
 
 // postgresURLFromEnv builds a DSN from POSTGRES_* when POSTGRES_HOST is set

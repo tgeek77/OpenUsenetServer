@@ -338,7 +338,7 @@ func (p *Postgres) DeletePeer(ctx context.Context, id int64) error {
 func (p *Postgres) ArticlesForGroup(ctx context.Context, group string) ([]StoredArticle, error) {
 	rows, err := p.pool.Query(ctx, `
 		SELECT a.message_id, a.subject, a.from_hdr, a.date_hdr, a.references_hdr,
-		       a.bytes, a.lines, a.headers, a.body, a.stored_at, a.xref, o.article_num
+		       a.bytes, a.lines, a.headers, a.body, a.object_key, a.stored_at, a.xref, o.article_num
 		FROM overview o
 		JOIN newsgroups g ON g.id = o.group_id
 		JOIN articles a ON a.id = o.article_id
@@ -348,16 +348,30 @@ func (p *Postgres) ArticlesForGroup(ctx context.Context, group string) ([]Stored
 		return nil, err
 	}
 	defer rows.Close()
-	var out []StoredArticle
+	type rowData struct {
+		art    StoredArticle
+		hdr    []byte
+		body   []byte
+		objKey string
+	}
+	var rawRows []rowData
 	for rows.Next() {
-		var a StoredArticle
-		var hdr, body []byte
-		if err := rows.Scan(&a.MessageID, &a.Subject, &a.From, &a.Date, &a.Refs,
-			&a.Bytes, &a.Lines, &hdr, &body, &a.StoredAt, &a.Xref, &a.Num); err != nil {
+		var rd rowData
+		if err := rows.Scan(&rd.art.MessageID, &rd.art.Subject, &rd.art.From, &rd.art.Date, &rd.art.Refs,
+			&rd.art.Bytes, &rd.art.Lines, &rd.hdr, &rd.body, &rd.objKey, &rd.art.StoredAt, &rd.art.Xref, &rd.art.Num); err != nil {
 			return nil, err
 		}
-		a.Headers, a.Body = string(hdr), string(body)
-		out = append(out, a)
+		rawRows = append(rawRows, rd)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]StoredArticle, 0, len(rawRows))
+	for _, rd := range rawRows {
+		if err := p.hydrateArticle(ctx, &rd.art, rd.hdr, rd.body, rd.objKey); err != nil {
+			return nil, err
+		}
+		out = append(out, rd.art)
+	}
+	return out, nil
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"openusenet/internal/mail"
+	"openusenet/internal/objstore"
 )
 
 type Group struct {
@@ -141,6 +142,27 @@ type ModeratorRule struct {
 	Address string `json:"address"`
 }
 
+// GroupRestore describes one newsgroup entry applied during a config backup restore.
+type GroupRestore struct {
+	Name          string
+	Description   string
+	Status        string
+	RetentionDays *int
+	RetentionMode string
+	Origin        string // isc | control | local | admin | ""
+}
+
+// ConfigRestore holds validated config backup sections to apply in a single
+// atomic operation. Nil pointer fields leave that section untouched.
+type ConfigRestore struct {
+	Peers         *[]Peer
+	GroupBans     *[]string
+	Moderators    *[]ModeratorRule
+	Mail          *mail.Settings
+	ObjectStorage *objstore.Settings
+	Groups        *[]GroupRestore
+}
+
 type Store interface {
 	EnsureGroup(ctx context.Context, name, desc, status string) error
 	EnsureGroups(ctx context.Context, groups []Group) error
@@ -189,6 +211,11 @@ type Store interface {
 	// GetMailSettings reports saved=false when the admin portal has not stored a row.
 	GetMailSettings(ctx context.Context) (mail.Settings, bool, error)
 	SaveMailSettings(ctx context.Context, s mail.Settings) error
+	// GetObjectStorageSettings reports saved=false when object storage has not been saved in the DB.
+	GetObjectStorageSettings(ctx context.Context) (objstore.Settings, bool, error)
+	SaveObjectStorageSettings(ctx context.Context, s objstore.Settings) error
+	// RestoreConfig applies all non-nil sections atomically.
+	RestoreConfig(ctx context.Context, cfg ConfigRestore) error
 	ListGroupBans(ctx context.Context) ([]string, error)
 	AddGroupBan(ctx context.Context, pattern string) error
 	DeleteGroupBan(ctx context.Context, pattern string) error
@@ -232,6 +259,7 @@ type Store interface {
 	ResolveGroupAlert(ctx context.Context, id int64, action string) error
 	SetGroupRetention(ctx context.Context, name string, days *int, mode string) error
 	Expire(ctx context.Context, historyDays int) (ExpireResult, error)
+	StorageStats(ctx context.Context) (StorageStats, error)
 
 	Close() error
 }

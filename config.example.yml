@@ -20,6 +20,18 @@ listen:
 storage:
   postgres: postgres://openusenet:openusenet@127.0.0.1:5432/openusenet?sslmode=disable
   mbox_dir: ./archive # live append-on-POST spool (not IA exports)
+  # Optional S3-compatible object storage (AWS S3, Cloudflare R2, Backblaze B2, etc.)
+  # for article headers and bodies; PostgreSQL keeps only config & overview metadata.
+  # object:
+  #   endpoint: https://s3.us-east-1.amazonaws.com
+  #   region: us-east-1
+  #   bucket: openusenet-articles
+  #   prefix: ""
+  #   access_key: your-access-key
+  #   secret_key: your-secret-key
+  #   path_style: false
+  #   create_bucket: true
+  #   index_body_bytes: 0 # 0 = subject/from FTS only; >0 indexes first N bytes of text bodies
 
 # Not enforced as a global delete: text stays forever (default_live_days: 0).
 # Groups flooded with binary-looking traffic get flood_live_days retention + admin alert.

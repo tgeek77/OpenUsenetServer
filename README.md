@@ -79,7 +79,25 @@ printf 'CAPABILITIES\r\nQUIT\r\n' | timeout 3 nc 127.0.0.1 119
 # admin (public): https://$ADMIN_DOMAIN/   # Caddy + Let's Encrypt; see docs/tls.md
 ```
 
-Compose uses `jsevans/openusenet:0.8.0` by default (`OPENUSENET_IMAGE` overrides the tag).
+Compose uses `jsevans/openusenet:0.8.0` and `jsevans/openusenet-reader:0.8.0` by default (`OPENUSENET_IMAGE` / `OPENUSENET_READER_IMAGE` override the tags).
+
+### Running server and newsreader separately
+
+The web newsreader runs in its own container (`reader`, image `jsevans/openusenet-reader`) so you can install both together or either one on its own:
+
+- **Together (default):** `docker compose up -d` starts `postgres`, `openusenet`, `reader`, and `caddy`. The Reader tab works inside the portal just like before.
+- **OpenUsenetServer without the newsreader:** start only the server stack (`docker compose up -d postgres openusenet caddy`) or set `OPENUSENET_READER=false` in `.env`. The portal automatically hides the Reader tab while keeping Stats, Ops, and Admin.
+- **Standalone web newsreader only (any NNTP/NNTPS server, no OpenUsenetServer or PostgreSQL):**
+  ```bash
+  docker compose -f docker-compose.reader.yml up -d
+  # open http://127.0.0.1:8081/ and configure your NNTP server under Settings
+  ```
+
+### Optional S3-compatible object storage
+
+PostgreSQL still holds config, users, peers, history, and overview metadata, while article headers and bodies can be offloaded to any S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, self-hosted S3, etc.). Configure it in **Admin → Object storage** (stored in PostgreSQL and included in **Config backup**), or via `OPENUSENET_S3_ENDPOINT`, `OPENUSENET_S3_BUCKET`, `OPENUSENET_S3_ACCESS_KEY`, and `OPENUSENET_S3_SECRET_KEY` in `.env` (or `storage.object` in `config.yml`).
+
+Existing PostgreSQL-stored articles remain readable seamlessly, and can be moved into the bucket on demand with `openusenet storage offload` (check counts with `openusenet storage status`).
 
 Default seed group: `local.test`, plus the ISC `active` / `newsgroups` files from https://ftp.isc.org/usenet/CONFIG/ (pulled on `openusenet migrate`).
 
@@ -111,10 +129,12 @@ GOTOOLCHAIN=auto go build ./cmd/openusenet
 
 | Path | Role |
 |------|------|
-| `cmd/openusenet` | CLI |
+| `cmd/openusenet` | Server CLI |
+| `cmd/openusenet-reader` | Separate web newsreader CLI (paired or standalone NNTP) |
 | `internal/nntp` | RFC 3977 session |
 | `internal/store` | PostgreSQL (and in-memory tests) |
 | `internal/admin` | Admin portal |
+| `internal/reader` | Separate web newsreader service and NNTP client |
 | `pictures/` | Portal screenshots for this README |
 | `internal/archive` | Live mbox spool + mbox.gz export/import |
 | `docs/backup-and-archive.md` | Backup / IA notes |

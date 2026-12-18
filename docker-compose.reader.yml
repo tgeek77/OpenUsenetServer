@@ -1,0 +1,35 @@
+# Standalone web newsreader — connects to any NNTP/NNTPS server with no
+# OpenUsenetServer or PostgreSQL required.
+#
+# Quick start:
+#   docker compose -f docker-compose.reader.yml up -d
+#   # Open http://127.0.0.1:8081/ and configure your NNTP server under Settings
+#   # (or pass NNTP_HOST / NNTP_PORT / NNTP_TLS / NNTP_USER / NNTP_PASSWORD below).
+
+services:
+  reader:
+    image: ${OPENUSENET_READER_IMAGE:-docker.io/jsevans/openusenet-reader:0.8.0}
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      READER_HTTP: ":8081"
+      READER_DATA_DIR: /var/lib/openusenet-reader
+      # Optional defaults (can also be configured in the web UI under Settings):
+      # NNTP_HOST: news.example.org
+      # NNTP_PORT: "119"
+      # NNTP_TLS: auto      # auto | plain | starttls | tls
+      # NNTP_USER: ""
+      # NNTP_PASSWORD: ""
+      # Optional login gate if exposing the standalone reader beyond localhost:
+      # READER_AUTH: reader:changeme
+    volumes:
+      - reader_data:/var/lib/openusenet-reader
+    healthcheck:
+      test: ["CMD", "openusenet-reader", "healthcheck", "--addr", "127.0.0.1:8081"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+volumes:
+  reader_data: {}

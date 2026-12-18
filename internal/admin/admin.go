@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,9 +46,15 @@ type Portal struct {
 	signMu  sync.Mutex
 	signer  *auth.Signer
 	started time.Time
-	jobsMu  sync.Mutex
-	jobs    map[string]*store.ArchiveJob
-	log     *log.Logger
+	jobsMu         sync.Mutex
+	jobs           map[string]*store.ArchiveJob
+	log            *log.Logger
+	readerURL      string
+	readerProxy    *httputil.ReverseProxy
+	readerProbeCli *http.Client
+	readerProbeMu  sync.Mutex
+	readerProbeAt  time.Time
+	readerProbeOK  bool
 }
 
 func New(cfg config.Config, st store.Store, mbox *archive.MBox, feeder *feed.Feeder, paths *inpaths.Logger, ctl *ops.Controller, lg *log.Logger) *Portal {
@@ -57,10 +64,12 @@ func New(cfg config.Config, st store.Store, mbox *archive.MBox, feeder *feed.Fee
 	if ctl == nil {
 		ctl = ops.New()
 	}
-	return &Portal{
+	p := &Portal{
 		cfg: cfg, st: st, mbox: mbox, feeder: feeder, inpaths: paths, ops: ctl,
 		started: time.Now().UTC(), jobs: map[string]*store.ArchiveJob{}, log: lg,
 	}
+	p.initReaderProxy()
+	return p
 }
 
 func (p *Portal) Handler() http.Handler {
@@ -78,12 +87,15 @@ func (p *Portal) Handler() http.Handler {
 	mux.HandleFunc("/api/article", p.withAuth(p.article, false))
 	mux.HandleFunc("/api/isc", p.withAuth(p.isc, true))
 	mux.HandleFunc("/api/users", p.withAuth(p.users, true))
+	mux.HandleFunc("/api/config-backup", p.withAuth(p.configBackup, true))
 	mux.HandleFunc("/api/peers", p.withAuth(p.peers, true))
 	mux.HandleFunc("/api/peers/import-inn", p.withAuth(p.peersImportINN, true))
 	mux.HandleFunc("/api/peers/our-side", p.withAuth(p.peersOurSide, true))
 	mux.HandleFunc("/api/inpaths", p.withAuth(p.inpathsAPI, true))
 	mux.HandleFunc("/api/mail/test", p.withAuth(p.mailTest, true))
 	mux.HandleFunc("/api/mail", p.withAuth(p.mailAPI, true))
+	mux.HandleFunc("/api/storage/test", p.withAuth(p.storageTest, true))
+	mux.HandleFunc("/api/storage", p.withAuth(p.storageAPI, true))
 	mux.HandleFunc("/api/moderators", p.withAuth(p.moderatorsAPI, true))
 	mux.HandleFunc("/api/archive", p.withAuth(p.archiveAPI, true))
 	mux.HandleFunc("/api/archive/import", p.withAuth(p.archiveImport, true))
@@ -91,7 +103,10 @@ func (p *Portal) Handler() http.Handler {
 	mux.HandleFunc("/api/alerts", p.withAuth(p.alerts, true))
 	mux.HandleFunc("/api/ops", p.withAuth(p.opsAPI, true))
 	mux.HandleFunc("/api/stats", p.withAuth(p.statsAPI, true))
-	mux.HandleFunc("/api/reader/", p.withAuth(p.reader, false))
+	mux.HandleFunc("/api/stats/content", p.withAuth(p.readerContentStats, false))
+	mux.HandleFunc("/api/stats/groups", p.withAuth(p.readerSearchGroups, false))
+	mux.HandleFunc("/api/post", p.withAuth(p.readerPost, false))
+	mux.HandleFunc("/api/reader/", p.withAuth(p.readerRoute, false))
 	return mux
 }
 
@@ -320,12 +335,13 @@ func (p *Portal) me(w http.ResponseWriter, r *http.Request) {
 		}
 		u, ok := p.currentUser(r)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"needs_setup": need,
-			"user":        publicUser(u),
-			"logged_in":   ok,
-			"hostname":    p.cfg.Server.Hostname,
-			"can_post":    ok && u.MayPost(),
-			"is_admin":    ok && u.IsAdmin(),
+			"needs_setup":    need,
+			"user":           publicUser(u),
+			"logged_in":      ok,
+			"hostname":       p.cfg.Server.Hostname,
+			"can_post":       ok && u.MayPost(),
+			"is_admin":       ok && u.IsAdmin(),
+			"reader_enabled": p.readerAvailable(r.Context()),
 		})
 	case http.MethodPatch:
 		u, ok := p.currentUser(r)

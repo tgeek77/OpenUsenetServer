@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenUsenet Reader</title>
+<script>
+try {
+  var savedTheme = localStorage.getItem("ous-theme");
+  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+} catch (e) {}
+</script>
+<style>
+:root {
+  color-scheme: dark;
+  --font: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --bg: #12141a; --header: #12141a; --panel: #1b1f2a; --field: #10131a; --compose: #161922;
+  --ink: #f4f6f8; --muted: #d0d7e2; --line: #3a4458; --hover: #252a38;
+  --accent: #e4c98a; --on-accent: #12141a; --link: #e4c98a;
+  --warn: #ffb020; --warn-bg: #3a2a12; --warn-line: #5a4018;
+  --bad: #ff6b6b; --ok: #8ee7b0; --unread: #fff6d0;
+}
+[data-theme="yaru"] {
+  color-scheme: light;
+  --font: Ubuntu, "Noto Sans", "Segoe UI", sans-serif;
+  --bg: #fafafa; --header: #ffffff; --panel: #ffffff; --field: #ffffff; --compose: #f7f7f7;
+  --ink: #3d3d3d; --muted: #5d5d5d; --line: #c7c7c7; --hover: #f2f2f2;
+  --accent: #e95420; --on-accent: #ffffff; --link: #c34113;
+  --warn: #9a5b00; --warn-bg: #fff4e5; --warn-line: #f0c48a;
+  --bad: #c7162b; --ok: #0e8420; --unread: #e95420;
+}
+[data-theme="yaru-dark"] {
+  color-scheme: dark;
+  --font: Ubuntu, "Noto Sans", "Segoe UI", sans-serif;
+  --bg: #2c2c2c; --header: #252525; --panel: #333333; --field: #272727; --compose: #242424;
+  --ink: #f7f7f7; --muted: #aea79f; --line: #1b1b1b; --hover: #3d3d3d;
+  --accent: #e95420; --on-accent: #ffffff; --link: #ff8a62;
+  --warn: #f99b11; --warn-bg: #3a2a12; --warn-line: #6a4a18;
+  --bad: #e01b24; --ok: #3cb54a; --unread: #ff8a62;
+}
+[data-theme="adwaita"] {
+  color-scheme: light;
+  --font: Cantarell, "Adwaita Sans", "Noto Sans", sans-serif;
+  --bg: #fafafb; --header: #ffffff; --panel: #ffffff; --field: #ffffff; --compose: #f3f3f5;
+  --ink: #1c1c1e; --muted: #5e5e64; --line: #d9d9de; --hover: #ebebed;
+  --accent: #3584e4; --on-accent: #ffffff; --link: #1a5fb4;
+  --warn: #9a6b00; --warn-bg: #fff8e5; --warn-line: #e6d3a1;
+  --bad: #e01b24; --ok: #26a269; --unread: #1a5fb4;
+}
+[data-theme="adwaita-dark"] {
+  color-scheme: dark;
+  --font: Cantarell, "Adwaita Sans", "Noto Sans", sans-serif;
+  --bg: #222226; --header: #2e2e32; --panel: #2e2e32; --field: #1d1d20; --compose: #28282c;
+  --ink: #ffffff; --muted: #c0c0c8; --line: #3d3d44; --hover: #3a3a40;
+  --accent: #3584e4; --on-accent: #ffffff; --link: #78aeed;
+  --warn: #f8c000; --warn-bg: #3a3218; --warn-line: #6a5a20;
+  --bad: #ff6b6b; --ok: #33d17a; --unread: #78aeed;
+}
+[data-theme="breeze"] {
+  color-scheme: light;
+  --font: "Noto Sans", "Oxygen-Sans", "Segoe UI", sans-serif;
+  --bg: #eff0f1; --header: #fcfcfc; --panel: #fcfcfc; --field: #ffffff; --compose: #eff0f1;
+  --ink: #232627; --muted: #5c6466; --line: #bdc3c7; --hover: #e3e6e8;
+  --accent: #3daee9; --on-accent: #ffffff; --link: #1d6fa5;
+  --warn: #9a6b00; --warn-bg: #fff6e0; --warn-line: #e6d09a;
+  --bad: #da4453; --ok: #27ae60; --unread: #1d6fa5;
+}
+[data-theme="breeze-dark"] {
+  color-scheme: dark;
+  --font: "Noto Sans", "Oxygen-Sans", "Segoe UI", sans-serif;
+  --bg: #232629; --header: #31363b; --panel: #31363b; --field: #1b1e20; --compose: #2a2e32;
+  --ink: #fcfcfc; --muted: #bdc3c7; --line: #4d5458; --hover: #3b4045;
+  --accent: #3daee9; --on-accent: #ffffff; --link: #3daee9;
+  --warn: #f67400; --warn-bg: #3a2e1c; --warn-line: #6a4e28;
+  --bad: #ed1515; --ok: #11d116; --unread: #3daee9;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 var(--font); background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column; }
+a { color: var(--link); }
+header { padding: 0.75rem 1.25rem; background: var(--header); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: space-between; align-items: center; flex-shrink: 0; }
+header h1 { margin: 0; font-size: 1.1rem; letter-spacing: 0.04em; }
+header .meta { color: var(--muted); font-size: 0.85rem; }
+button.navbtn { background: transparent; color: var(--ink); border: 1px solid var(--line); padding: 0.35rem 0.7rem; cursor: pointer; font: inherit; }
+.navbtn.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.theme-pick { color: var(--muted); font-size: 0.85rem; display: flex; align-items: center; gap: 0.35rem; margin: 0; }
+#authbox { max-width: 28rem; margin: 2rem auto; background: var(--panel); border: 1px solid var(--line); padding: 1.25rem; }
+#authbox h2 { margin-top: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+input, select, button, textarea { font: inherit; background: var(--field); color: var(--ink); border: 1px solid var(--line); padding: 0.35rem 0.55rem; }
+textarea { width: 100%; min-height: 8rem; font-family: ui-monospace, monospace; font-size: 0.82rem; }
+button.primary, button:not(.secondary):not(.navbtn):not(.ovitem):not(.subitem):not(.unsub) { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 600; cursor: pointer; }
+button.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); cursor: pointer; }
+.hidden { display: none !important; }
+.help { color: var(--muted); font-size: 0.85rem; margin: 0 0 0.75rem; }
+.mono { font-family: ui-monospace, "IBM Plex Mono", monospace; font-size: 0.82rem; }
+section.panel { background: var(--panel); border: 1px solid var(--line); padding: 0.85rem; margin-bottom: 1rem; }
+section.panel h2 { margin: 0 0 0.6rem; font-size: 1rem; }
+#settings { padding: 1rem 1.25rem 2rem; overflow: auto; flex: 1; max-width: 56rem; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 0.75rem; }
+@media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } }
+.grid2 label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; color: var(--muted); }
+.grid2 input, .grid2 select { width: 100%; }
+#reader { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px 1fr 1.2fr; gap: 0; }
+@media (max-width: 960px) { #reader { grid-template-columns: 1fr; grid-template-rows: auto 40vh 1fr; } }
+.rcol { border-right: 1px solid var(--line); overflow: auto; min-height: 0; background: var(--panel); }
+.rcol:last-child { border-right: 0; }
+.rcol h3 { margin: 0; padding: 0.6rem 0.75rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); border-bottom: 1px solid var(--line); }
+button.subitem, button.ovitem {
+  display: block; width: 100%; text-align: left; background: transparent; color: var(--ink); border: 0; border-bottom: 1px solid var(--line);
+  padding: 0.55rem 0.75rem; cursor: pointer; font: inherit; font-weight: 400;
+}
+button.subitem:hover, button.ovitem:hover, button.subitem.active, button.ovitem.active { background: var(--hover); color: var(--ink); }
+button.subitem .u { color: var(--accent); font-size: 0.75rem; float: right; }
+.subrow { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+.subrow .subitem { flex: 1; min-width: 0; border-bottom: 0; }
+.subrow .unsub {
+  flex: 0 0 auto; background: transparent; color: var(--muted); border: 0; border-left: 1px solid var(--line);
+  padding: 0.55rem 0.65rem; cursor: pointer; font: inherit; line-height: 1;
+}
+.subrow .unsub:hover { color: var(--bad); background: var(--hover); }
+.subrow:has(.subitem.active) { background: var(--hover); }
+button.ovitem.unread { color: var(--unread); font-weight: 600; }
+button.ovitem .depth { color: var(--muted); }
+#artview { padding: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; height: 100%; }
+#artmeta { color: var(--muted); font-size: 0.82rem; white-space: pre-wrap; }
+#artbody { flex: 1; overflow: auto; white-space: pre-wrap; background: var(--field); border: 1px solid var(--line); padding: 0.75rem; margin: 0; font-family: ui-monospace, monospace; font-size: 0.82rem; }
+#compose { border-top: 1px solid var(--line); padding: 0.75rem; background: var(--compose); }
+#cwrap { overflow-x: auto; max-width: 100%; }
+#cruler, #cbody {
+  box-sizing: content-box; width: 80ch; min-width: 80ch; max-width: none;
+  font-family: ui-monospace, "IBM Plex Mono", monospace; font-size: 13px; line-height: 1.35;
+}
+#cruler { margin: 0; padding: 0 calc(0.55rem + 1px); border: 0; background: transparent; color: var(--muted); white-space: pre; user-select: none; overflow: hidden; }
+#cbody { display: block; margin: 0; min-height: 12rem; resize: vertical; white-space: pre; overflow-x: hidden; overflow-wrap: normal; }
+.toolbar { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>OpenUsenet Reader</h1>
+    <div class="meta" id="sub">web newsreader</div>
+  </div>
+  <div class="row nav" id="nav"></div>
+  <div class="row">
+    <label class="theme-pick">Theme
+      <select id="theme" aria-label="Theme">
+        <option value="openusenet">OpenUsenet</option>
+        <option value="yaru">Yaru</option>
+        <option value="yaru-dark">Yaru Dark</option>
+        <option value="adwaita">Adwaita</option>
+        <option value="adwaita-dark">Adwaita Dark</option>
+        <option value="breeze">Breeze</option>
+        <option value="breeze-dark">Breeze Dark</option>
+      </select>
+    </label>
+    <div class="row" id="userbar"></div>
+  </div>
+</header>
+<div id="authbox" class="hidden"></div>
+<div id="reader" class="hidden">
+  <div class="rcol">
+    <h3>Subscriptions</h3>
+    <div class="toolbar">
+      <input id="gq" placeholder="find group…" size="14">
+      <button class="secondary" id="gfind">Find</button>
+    </div>
+    <div id="gfindres" class="hidden"></div>
+    <div class="toolbar">
+      <input id="aq" placeholder="search articles…" size="14">
+      <button class="secondary" id="afind">Search</button>
+    </div>
+    <label class="help" style="display:block;padding:0 0.75rem 0.35rem">
+      <input type="checkbox" id="asearchcur"> current group only
+    </label>
+    <div id="afindres" class="hidden"></div>
+    <div id="subs"></div>
+  </div>
+  <div class="rcol">
+    <h3 id="ovtitle">Articles</h3>
+    <div class="toolbar">
+      <label><input type="checkbox" id="threaded" checked> threaded</label>
+      <label>Sort
+        <select id="ovsort" aria-label="Sort">
+          <option value="new" selected>Newest threads</option>
+          <option value="old">Oldest threads</option>
+          <option value="subject">Subject</option>
+          <option value="from">Author</option>
+        </select>
+      </label>
+      <button class="secondary" id="ovrefresh">Refresh</button>
+      <button class="secondary" id="markall">Mark group read</button>
+      <button id="composenew">New post</button>
+    </div>
+    <div id="overview"></div>
+  </div>
+  <div class="rcol" id="artview">
+    <div class="row">
+      <button class="secondary" id="aprev">Prev</button>
+      <button class="secondary" id="anext">Next</button>
+      <button class="secondary" id="areply">Reply</button>
+    </div>
+    <div id="artmeta" class="mono">Select an article</div>
+    <pre id="artbody"></pre>
+    <div id="compose" class="hidden">
+      <div class="row">
+        <input id="cfrom" placeholder="From" size="28">
+        <input id="cgroups" placeholder="Newsgroups" size="24">
+      </div>
+      <div class="row">
+        <input id="csubj" placeholder="Subject" style="flex:1; min-width:12rem">
+      </div>
+      <div id="cwrap">
+        <pre id="cruler" aria-hidden="true">----+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8</pre>
+        <textarea id="cbody" cols="80" wrap="off" spellcheck="true" placeholder="Lines wrap at 80 columns"></textarea>
+      </div>
+      <div class="row">
+        <button id="csend">Send</button>
+        <button class="secondary" id="ccancel">Cancel</button>
+        <span class="mono" id="cmsg"></span>
+      </div>
+    </div>
+  </div>
+</div>
+<main id="settings" class="hidden">
+  <section class="panel" id="srvpanel">
+    <h2>NNTP server</h2>
+    <p class="help">Connect this standalone reader to any NNTP or NNTPS server (for example port 119 plain/STARTTLS or port 563 SSL/TLS).</p>
+    <div class="grid2">
+      <label>Host <input id="srvhost" placeholder="news.example.org" autocomplete="off"></label>
+      <label>Port <input id="srvport" type="number" min="1" max="65535" placeholder="119"></label>
+      <label>TLS
+        <select id="srvtls">
+          <option value="auto">Auto (TLS on 563, plain otherwise)</option>
+          <option value="plain">Plain (no TLS)</option>
+          <option value="starttls">STARTTLS</option>
+          <option value="tls">Implicit SSL/TLS (port 563)</option>
+        </select>
+      </label>
+      <label>Username <input id="srvuser" placeholder="optional" autocomplete="off"></label>
+      <label>Password <input id="srvpass" type="password" autocomplete="new-password" placeholder="optional"></label>
+    </div>
+    <div class="row">
+      <label class="help"><input type="checkbox" id="srvclear"> Clear saved password</label>
+    </div>
+    <div class="row">
+      <button id="srvsave">Save server</button>
+      <button class="secondary" id="srvtest">Test connection</button>
+      <span class="mono" id="srvmsg"></span>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Reader identity</h2>
+    <p class="help">Used as the default From line when you post. You can still change it for a single article.</p>
+    <div class="row"><input id="setname" placeholder="Name" size="32"></div>
+    <div class="row"><input id="setemail" placeholder="email@example.com" size="32"></div>
+    <button id="setsave">Save</button>
+    <p class="mono" id="setmsg"></p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const themeNames = ["openusenet","yaru","yaru-dark","adwaita","adwaita-dark","breeze","breeze-dark"];
+function applyTheme(name) {
+  if (!themeNames.includes(name)) name = "openusenet";
+  document.documentElement.dataset.theme = name;
+  try { localStorage.setItem("ous-theme", name); } catch (e) {}
+  if ($("theme")) $("theme").value = name;
+}
+applyTheme(document.documentElement.dataset.theme || "openusenet");
+$("theme").onchange = () => applyTheme($("theme").value);
+
+let me = null, curGroup = null, curArt = null, curNum = 0, overview = [], lastReadNum = 0, replyTo = null;
+
+async function j(url, opt) {
+  const r = await fetch(url, Object.assign({credentials:"same-origin"}, opt||{}));
+  const t = await r.text();
+  let d; try { d = JSON.parse(t); } catch { throw new Error(t); }
+  if (!r.ok) throw new Error(d.error || t);
+  return d;
+}
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+}
+
+function defaultFrom(user, hostname) {
+  const email = (user && user.email || "").trim();
+  const name = (user && user.display_name || "").trim();
+  if (name && email) return name + " <" + email + ">";
+  if (email) return email;
+  if (user && user.username) return user.username + "@" + (hostname || "news");
+  return "";
+}
+
+function showLogin() {
+  $("authbox").classList.remove("hidden");
+  $("reader").classList.add("hidden");
+  $("settings").classList.add("hidden");
+  $("nav").innerHTML = "";
+  $("authbox").innerHTML = `<h2>Sign in</h2>
+    <div class="row"><input id="lu" placeholder="username"><input id="lp" type="password" placeholder="password"><button id="go">Sign in</button></div>
+    <label class="help"><input type="checkbox" id="remember" checked> Remember me on this browser</label>
+    <p class="mono" id="lmsg"></p>`;
+  $("go").onclick = async () => {
+    try {
+      await j("/api/login", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({username:$("lu").value, password:$("lp").value, remember:$("remember").checked})});
+      location.reload();
+    } catch (e) { $("lmsg").textContent = e.message; }
+  };
+}
+
+function setMode(mode) {
+  ["reader","settings"].forEach(m => $(m).classList.toggle("hidden", m !== mode));
+  document.querySelectorAll(".navbtn").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+  if (mode === "settings") loadSettings();
+}
+
+async function boot() {
+  me = await j("/api/me");
+  if (!me.logged_in) {
+    if (me.mode === "paired") {
+      $("authbox").classList.remove("hidden");
+      $("authbox").innerHTML = `<h2>Sign in required</h2><p class="help">This reader is paired with OpenUsenetServer. Sign in through the OpenUsenetServer portal.</p>`;
+      return;
+    }
+    showLogin();
+    return;
+  }
+  $("authbox").classList.add("hidden");
+  $("sub").textContent = (me.hostname || "no NNTP server configured") + (me.mode === "paired" ? " · paired" : " · standalone");
+  if (me.auth_required) {
+    $("userbar").innerHTML = `<span class="mono">${esc(me.user.username || "")}</span><button class="secondary" id="out">Sign out</button>`;
+    $("out").onclick = async () => { await j("/api/logout", {method:"POST"}); location.reload(); };
+  }
+  $("srvpanel").classList.toggle("hidden", me.mode === "paired");
+  $("nav").innerHTML = `<button class="navbtn active" data-mode="reader">Reader</button><button class="navbtn" data-mode="settings">Settings</button>`;
+  $("nav").onclick = (e) => { const b = e.target.closest(".navbtn"); if (b) setMode(b.dataset.mode); };
+  $("cfrom").value = defaultFrom(me.user, me.hostname);
+  if (!me.server_configured) {
+    setMode("settings");
+    return;
+  }
+  setMode("reader");
+  await loadSubs();
+}
+
+async function loadSettings() {
+  if (me && me.user) {
+    $("setname").value = me.user.display_name || "";
+    $("setemail").value = me.user.email || "";
+  }
+  $("setmsg").textContent = "";
+  if (me && me.mode === "standalone") {
+    const d = await j("/api/server");
+    $("srvhost").value = d.host || "";
+    $("srvport").value = d.port || 119;
+    $("srvtls").value = d.tls || "auto";
+    $("srvuser").value = d.username || "";
+    $("srvpass").value = "";
+    $("srvclear").checked = false;
+    $("srvpass").placeholder = d.password_set ? "saved — leave blank to keep" : "optional";
+  }
+}
+
+$("srvport").addEventListener("change", () => {
+  const port = Number($("srvport").value);
+  if (port === 563 && $("srvtls").value === "auto") $("srvtls").value = "tls";
+});
+
+function serverPayload() {
+  return {
+    host: $("srvhost").value,
+    port: Number($("srvport").value) || 0,
+    tls: $("srvtls").value,
+    username: $("srvuser").value,
+    password: $("srvpass").value,
+    clear_password: $("srvclear").checked
+  };
+}
+
+$("srvsave").onclick = async () => {
+  $("srvmsg").textContent = "";
+  try {
+    const d = await j("/api/server", {method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(serverPayload())});
+    me.server_configured = true;
+    me.hostname = d.host;
+    $("sub").textContent = d.host + " · standalone";
+    $("srvmsg").textContent = "saved";
+    await loadSettings();
+  } catch (e) { $("srvmsg").textContent = e.message; }
+};
+
+$("srvtest").onclick = async () => {
+  $("srvmsg").textContent = "testing…";
+  try {
+    const d = await j("/api/server/test", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(serverPayload())});
+    $("srvmsg").textContent = d.can_post ? "connected (posting allowed)" : "connected (read-only)";
+  } catch (e) { $("srvmsg").textContent = e.message; }
+};
+
+$("setsave").onclick = async () => {
+  try {
+    const d = await j("/api/me", {method:"PATCH", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({display_name:$("setname").value, email:$("setemail").value})});
+    me.user = Object.assign(me.user || {}, d.user);
+    $("cfrom").value = defaultFrom(me.user, me.hostname);
+    $("setmsg").textContent = "saved";
+  } catch (e) { $("setmsg").textContent = e.message; }
+};
+
+async function clearReader() {
+  curGroup = null; curArt = null; curNum = 0; overview = []; replyTo = null;
+  $("ovtitle").textContent = "Articles";
+  $("overview").innerHTML = "";
+  $("artmeta").textContent = "Select an article";
+  $("artbody").textContent = "";
+  $("compose").classList.add("hidden");
+}
+
+async function loadSubs() {
+  const d = await j("/api/reader/subscriptions");
+  $("subs").innerHTML = (d.subscriptions||[]).map(s =>
+    `<div class="subrow">
+      <button type="button" class="subitem ${curGroup===s.group?"active":""}" data-g="${esc(s.group)}">
+        <span class="u">${s.unread?s.unread:""}</span>${esc(s.group)}
+      </button>
+      <button type="button" class="unsub" data-ug="${esc(s.group)}" title="Unsubscribe" aria-label="Unsubscribe from ${esc(s.group)}">×</button>
+    </div>`
+  ).join("") || `<div class="help" style="padding:0.75rem">No subscriptions yet. Find a group above.</div>`;
+  $("subs").onclick = async (e) => {
+    const ub = e.target.closest("button.unsub[data-ug]");
+    if (ub) {
+      const group = ub.dataset.ug;
+      if (!confirm("Unsubscribe from " + group + "?")) return;
+      await j("/api/reader/subscriptions?group="+encodeURIComponent(group), {method:"DELETE"});
+      if (curGroup === group) await clearReader();
+      await loadSubs();
+      return;
+    }
+    const b = e.target.closest("button[data-g]");
+    if (b) await openGroup(b.dataset.g);
+  };
+}
+
+$("gfind").onclick = async () => {
+  try {
+    const q = encodeURIComponent($("gq").value);
+    const d = await j("/api/reader/groups?q="+q+"&busy=0&limit=30");
+    $("gfindres").classList.remove("hidden");
+    $("gfindres").innerHTML = (d.groups||[]).map(g =>
+      `<button class="subitem" data-sg="${esc(g.name)}">${esc(g.name)} <span class="mono">(${esc(g.count)})</span></button>`
+    ).join("") || `<div class="help" style="padding:0.5rem">No matches</div>`;
+  } catch (e) {
+    $("gfindres").classList.remove("hidden");
+    $("gfindres").innerHTML = `<div class="help" style="padding:0.5rem">${esc(e.message)}</div>`;
+  }
+};
+$("gq").addEventListener("keydown", (e) => { if (e.key === "Enter") $("gfind").click(); });
+$("gfindres").onclick = async (e) => {
+  const b = e.target.closest("button[data-sg]");
+  if (!b) return;
+  await j("/api/reader/subscriptions", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({group:b.dataset.sg})});
+  $("gfindres").classList.add("hidden");
+  await loadSubs();
+  await openGroup(b.dataset.sg);
+};
+
+$("afind").onclick = async () => {
+  const q = $("aq").value.trim();
+  if (!q) return;
+  const group = $("asearchcur").checked && curGroup ? encodeURIComponent(curGroup) : "";
+  const d = await j("/api/reader/search?q="+encodeURIComponent(q)+(group?"&group="+group:"")+"&limit=40");
+  $("afindres").classList.remove("hidden");
+  $("afindres").innerHTML = (d.hits||[]).map(h =>
+    `<button class="subitem" data-sg="${esc(h.group||"")}" data-n="${h.num||0}" data-mid="${esc(h.message_id)}">
+      <div>${esc(h.subject)}</div>
+      <div class="mono" style="color:var(--muted);font-size:0.75rem">${esc(h.from)} · ${esc(h.group||"")}</div>
+    </button>`
+  ).join("") || `<div class="help" style="padding:0.5rem">No matches</div>`;
+};
+$("aq").addEventListener("keydown", (e) => { if (e.key === "Enter") $("afind").click(); });
+$("afindres").onclick = async (e) => {
+  const b = e.target.closest("button[data-mid]");
+  if (!b) return;
+  const g = b.dataset.sg, n = Number(b.dataset.n);
+  if (g && n) { await openGroup(g); await openArticle(n); }
+};
+
+function threadDepth(refs) { return refs ? Math.min(12, (refs.match(/</g)||[]).length) : 0; }
+function threadStamp(root, children) {
+  let n = root.num; const stack = [root];
+  while (stack.length) { const cur = stack.pop(); if (cur.num > n) n = cur.num; (children[cur.message_id]||[]).forEach(c => stack.push(c)); }
+  return n;
+}
+function orderedOverview(rows, threaded, sort) {
+  sort = sort || "new"; const text = (v) => String(v||"");
+  if (!threaded) {
+    const out = rows.slice();
+    if (sort === "old") out.sort((a,b) => a.num - b.num);
+    else if (sort === "subject") out.sort((a,b) => text(a.subject).localeCompare(text(b.subject)) || a.num - b.num);
+    else if (sort === "from") out.sort((a,b) => text(a.from).localeCompare(text(b.from)) || a.num - b.num);
+    else out.sort((a,b) => b.num - a.num);
+    return out;
+  }
+  const byId = {}, children = {}, roots = [];
+  rows.forEach(r => { byId[r.message_id] = r; });
+  rows.forEach(r => {
+    const refs = (r.references||"").trim().split(/\s+/).filter(Boolean);
+    const parent = refs.length ? refs[refs.length-1] : null;
+    if (parent && byId[parent]) (children[parent] = children[parent]||[]).push(r);
+    else roots.push(r);
+  });
+  Object.keys(children).forEach(id => children[id].sort((a,b) => a.num - b.num));
+  if (sort === "old") roots.sort((a,b) => threadStamp(a,children) - threadStamp(b,children) || a.num - b.num);
+  else if (sort === "subject") roots.sort((a,b) => text(a.subject).localeCompare(text(b.subject)) || a.num - b.num);
+  else if (sort === "from") roots.sort((a,b) => text(a.from).localeCompare(text(b.from)) || a.num - b.num);
+  else roots.sort((a,b) => threadStamp(b,children) - threadStamp(a,children) || b.num - a.num);
+  const out = [];
+  function walk(r, depth) { out.push(Object.assign({}, r, {_depth: depth})); (children[r.message_id]||[]).forEach(c => walk(c, depth+1)); }
+  roots.forEach(r => walk(r, 0));
+  return out;
+}
+
+async function openGroup(name) {
+  curGroup = name; curArt = null; curNum = 0;
+  $("ovtitle").textContent = name;
+  $("artmeta").textContent = "Select an article";
+  $("artbody").textContent = "";
+  await loadSubs();
+  const d = await j("/api/reader/groups/"+encodeURIComponent(name)+"/overview");
+  overview = d.overview || [];
+  renderOverview(d.last_read_num || 0);
+}
+function renderOverview(lastRead) {
+  lastReadNum = lastRead || 0;
+  const rows = orderedOverview(overview, $("threaded").checked, $("ovsort").value);
+  $("overview").innerHTML = rows.map(r => {
+    const depth = r._depth != null ? r._depth : threadDepth(r.references);
+    const unread = r.num > lastRead;
+    return `<button class="ovitem ${unread?"unread":""} ${curNum===r.num?"active":""}" data-n="${r.num}">
+      <span class="depth">${"· ".repeat(depth)}</span>#${r.num} ${esc(r.subject)}
+      <div class="mono" style="color:var(--muted)">${esc(r.from)}</div>
+    </button>`;
+  }).join("") || `<div class="help" style="padding:0.75rem">No articles in this group</div>`;
+}
+$("overview").onclick = async (e) => { const b = e.target.closest("button[data-n]"); if (b) await openArticle(Number(b.dataset.n)); };
+$("threaded").onchange = () => { if (curGroup) renderOverview(lastReadNum); };
+$("ovsort").onchange = () => { if (curGroup) renderOverview(lastReadNum); };
+$("ovrefresh").onclick = () => refreshOverviewKeepArt();
+
+async function openArticle(num) {
+  if (!curGroup) return;
+  const d = await j("/api/reader/groups/"+encodeURIComponent(curGroup)+"/article/"+num);
+  curNum = d.num; curArt = d;
+  $("artmeta").textContent = `#${d.num} ${d.subject}\nFrom: ${d.from}\nDate: ${d.date}\nMessage-ID: ${d.message_id}`;
+  $("artbody").textContent = (d.headers||"") + "\n\n" + (d.body||"");
+  $("aprev").dataset.n = d.prev || "";
+  $("anext").dataset.n = d.next || "";
+  await refreshOverviewKeepArt();
+}
+async function refreshOverviewKeepArt() {
+  if (!curGroup) return;
+  const d = await j("/api/reader/groups/"+encodeURIComponent(curGroup)+"/overview");
+  overview = d.overview || [];
+  renderOverview(d.last_read_num || 0);
+  await loadSubs();
+}
+$("aprev").onclick = () => { const n = Number($("aprev").dataset.n); if (n) openArticle(n); };
+$("anext").onclick = () => { const n = Number($("anext").dataset.n); if (n) openArticle(n); };
+$("markall").onclick = async () => {
+  if (!curGroup) return;
+  await j("/api/reader/groups/"+encodeURIComponent(curGroup)+"/read", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({all:true})});
+  await refreshOverviewKeepArt();
+};
+
+function wrapLongLines(text, caret) {
+  const src = String(text).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const track = typeof caret === "number" && caret >= 0;
+  let out = "", mapped = 0, found = !track, col = 0;
+  for (let i = 0; i <= src.length; i++) {
+    if (track && !found && i === caret) { mapped = out.length; found = true; }
+    if (i === src.length) break;
+    const ch = src[i];
+    if (ch === "\n") { out += "\n"; col = 0; continue; }
+    if (col === 80) {
+      const lineStart = out.lastIndexOf("\n") + 1;
+      const sp = out.slice(lineStart).lastIndexOf(" ");
+      if (sp > 0) { const at = lineStart + sp; out = out.slice(0, at) + "\n" + out.slice(at + 1); col = out.length - (at + 1); }
+      else { out += "\n"; if (found && i === caret) mapped++; col = 0; }
+    }
+    out += ch; col++;
+  }
+  return { text: out, caret: mapped };
+}
+let wrappingBody = false;
+function enforce80(el) {
+  if (!el || wrappingBody) return;
+  const raw = el.value;
+  const start = wrapLongLines(raw, el.selectionStart);
+  if (start.text === raw) return;
+  const end = el.selectionStart === el.selectionEnd ? start : wrapLongLines(raw, el.selectionEnd);
+  wrappingBody = true;
+  el.setRangeText(start.text, 0, raw.length, "end");
+  el.selectionStart = start.caret; el.selectionEnd = end.caret;
+  wrappingBody = false;
+}
+function showCompose(reply) {
+  replyTo = reply;
+  $("compose").classList.remove("hidden");
+  $("cgroups").value = curGroup || "local.test";
+  if (reply) {
+    $("csubj").value = reply.subject && reply.subject.startsWith("Re:") ? reply.subject : ("Re: " + (reply.subject||""));
+    const quoted = "\n\n" + (reply.from ? (reply.from + " wrote:\n") : "") + (reply.body||"").split("\n").map(l => "> " + l).join("\n");
+    $("cbody").value = wrapLongLines(quoted).text;
+  } else {
+    $("csubj").value = ""; $("cbody").value = "";
+  }
+}
+$("cbody").addEventListener("input", () => enforce80($("cbody")));
+$("composenew").onclick = () => showCompose(null);
+$("areply").onclick = () => { if (curArt) showCompose(curArt); };
+$("ccancel").onclick = () => { $("compose").classList.add("hidden"); replyTo = null; };
+let posting = false;
+$("csend").onclick = async () => {
+  if (posting) return;
+  posting = true; $("csend").disabled = true; $("cmsg").textContent = "sending…";
+  try {
+    const body = { from: $("cfrom").value, newsgroups: $("cgroups").value, subject: $("csubj").value, body: wrapLongLines($("cbody").value).text };
+    if (replyTo) { body.reply_to_msgid = replyTo.message_id; body.references = (replyTo.references ? replyTo.references + " " : "") + replyTo.message_id; }
+    const d = await j("/api/reader/post", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    if (d.moderated) { $("cmsg").textContent = "mailed to moderator for " + d.group + " (" + d.address + ")"; $("compose").classList.add("hidden"); return; }
+    $("cmsg").textContent = "posted " + (d.message_id || "");
+    $("compose").classList.add("hidden");
+    const g = curGroup || body.newsgroups.split(",")[0].trim();
+    await openGroup(g);
+    const n = (d.numbers || {})[g];
+    if (n) await openArticle(n);
+  } catch (e) { $("cmsg").textContent = e.message; }
+  finally { posting = false; $("csend").disabled = false; }
+};
+
+boot();
+</script>
+</body>
+</html>

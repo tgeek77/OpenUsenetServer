@@ -372,23 +372,27 @@ func (p *Postgres) RefreshContentStats(ctx context.Context, excludeSites []strin
 	}
 
 	rows, err := tx.Query(ctx, `
-		SELECT (stored_at AT TIME ZONE 'UTC')::date, headers FROM articles`)
+		SELECT (stored_at AT TIME ZONE 'UTC')::date, path_hdr, headers FROM articles`)
 	if err != nil {
 		return err
 	}
 	paths := map[string]map[string]int{}
 	for rows.Next() {
 		var day time.Time
+		var pathHdr string
 		var headers []byte
-		if err := rows.Scan(&day, &headers); err != nil {
+		if err := rows.Scan(&day, &pathHdr, &headers); err != nil {
 			rows.Close()
 			return err
+		}
+		if pathHdr == "" && len(headers) > 0 {
+			pathHdr = pathFromHeaders(string(headers))
 		}
 		key := day.UTC().Format("2006-01-02")
 		if paths[key] == nil {
 			paths[key] = map[string]int{}
 		}
-		for _, site := range PathStatSites(pathFromHeaders(string(headers)), excludeSites...) {
+		for _, site := range PathStatSites(pathHdr, excludeSites...) {
 			paths[key][site]++
 		}
 	}

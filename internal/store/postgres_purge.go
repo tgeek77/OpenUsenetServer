@@ -89,8 +89,25 @@ func (p *Postgres) PurgeUnwantedArticles(ctx context.Context) (PurgeResult, erro
 	if _, err := tx.Exec(ctx, `DELETE FROM feed_queue WHERE message_id = ANY($1)`, res.MessageIDs); err != nil {
 		return res, err
 	}
-	tag, err := tx.Exec(ctx, `DELETE FROM articles WHERE id = ANY($1)`, artIDs)
+	delRows, err := tx.Query(ctx, `DELETE FROM articles WHERE id = ANY($1) RETURNING object_key`, artIDs)
 	if err != nil {
+		return res, err
+	}
+	var objKeys []string
+	removed := 0
+	for delRows.Next() {
+		var k string
+		if err := delRows.Scan(&k); err != nil {
+			delRows.Close()
+			return res, err
+		}
+		removed++
+		if k != "" {
+			objKeys = append(objKeys, k)
+		}
+	}
+	delRows.Close()
+	if err := delRows.Err(); err != nil {
 		return res, err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -103,6 +120,7 @@ func (p *Postgres) PurgeUnwantedArticles(ctx context.Context) (PurgeResult, erro
 	if err := tx.Commit(ctx); err != nil {
 		return res, err
 	}
-	res.Articles = int(tag.RowsAffected())
+	p.deleteObjectsBestEffort(ctx, objKeys)
+	res.Articles = removed
 	return res, nil
 }

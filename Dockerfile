@@ -12,7 +12,7 @@ FROM ubuntu:24.04
 ARG CLEANFEED_NG_VERSION=2026-07-03-rc1
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates libcap2-bin \
     && rm -rf /var/lib/apt/lists/* \
     && (getent group news >/dev/null || groupadd --gid 9 news) \
     && (id -u news >/dev/null 2>&1 || useradd --uid 9 --gid news --home-dir /var/lib/openusenet --create-home --shell /usr/sbin/nologin news) \
@@ -31,6 +31,7 @@ RUN chmod +x /tmp/install-cleanfeed.sh \
     && chown -R news:news /usr/local/lib/cleanfeed-ng /usr/local/lib/openusenet
 
 COPY --from=build /out/openusenet /usr/local/bin/openusenet
+RUN setcap cap_net_bind_service=+ep /usr/local/bin/openusenet
 
 ENV OPENUSENET_CLEANFEED=true \
     OPENUSENET_CLEANFEED_MODE=reject \
